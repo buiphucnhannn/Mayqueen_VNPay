@@ -412,7 +412,12 @@ function PaymentSection({ order }) {
                 <li key={a.txnRef} className="flex items-center justify-between gap-3 py-2">
                   <span className="min-w-0">
                     <span className="text-forest font-semibold">Lần {i + 1}</span>
-                    <span className="text-ink-muted"> · {dateTime(a.createdAt)}</span>
+                    {/* mở lúc = lúc khách vào trang VNPay; lần thành công thêm giờ trả tiền thật */}
+                    <span className="text-ink-muted">
+                      {" "}
+                      · mở lúc {dateTime(a.createdAt)}
+                      {a.status === "paid" && a.payDate && ` · trả lúc ${dateTime(a.payDate)}`}
+                    </span>
                     {why && <span className="text-ink-soft block truncate">{why}</span>}
                   </span>
                   <Badge tone={st.tone}>{st.label}</Badge>
