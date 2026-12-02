@@ -2,10 +2,12 @@ import { Schema, model } from "mongoose";
 import { consentSchema, toJSONOptions } from "./shared.schema.js";
 
 export const ORDER_STATUSES = ["pending", "confirmed", "shipping", "completed", "cancelled"];
-// cod: thanh toán khi nhận hàng · vnpay: thanh toán trước qua cổng VNPay (services/payment.service.js)
+// cod: thanh toán khi nhận hàng · vnpay / momo / vietqr: thanh toán trước qua cổng thanh toán (services/gateways/)
 // bank_transfer: chuyển khoản VietQR của phiên bản cũ — CHỈ còn để đọc đơn cũ, không nhận đơn mới.
-export const PAYMENT_METHODS = ["cod", "vnpay", "bank_transfer"];
-export const CHECKOUT_PAYMENT_METHODS = ["cod", "vnpay"]; // hình thức khách được chọn khi đặt hàng
+// Cổng thanh toán online (vietqr = chuyển khoản VietQR tự xác nhận qua payOS)
+export const ONLINE_METHODS = ["vnpay", "momo", "vietqr"];
+export const PAYMENT_METHODS = ["cod", ...ONLINE_METHODS, "bank_transfer"];
+export const CHECKOUT_PAYMENT_METHODS = ["cod", ...ONLINE_METHODS]; // hình thức khách được chọn khi đặt hàng
 /**
  * Trạng thái tiền của đơn:
  * - unpaid: COD (thu khi giao) / đơn chuyển khoản cũ chưa nhận tiền
@@ -15,14 +17,23 @@ export const CHECKOUT_PAYMENT_METHODS = ["cod", "vnpay"]; // hình thức khách
  */
 export const PAYMENT_STATUSES = ["unpaid", "pending", "paid", "failed", "expired"];
 // Nguồn ghi nhận 1 lần đổi trạng thái tiền (đối soát)
-export const PAYMENT_SOURCES = ["ipn", "return", "querydr", "admin_sync", "system", "manual"];
+export const PAYMENT_SOURCES = [
+  "ipn",
+  "return",
+  "query",
+  "querydr",
+  "admin_sync",
+  "system",
+  "manual",
+];
 
-/** 1 lần mở cổng VNPay cho đơn (khách thanh toán lại = thêm 1 lần, mã giao dịch mới) */
-export const vnpayAttemptSchema = new Schema(
+/** 1 lần mở cổng thanh toán (khách thanh toán lại = thêm 1 lần, mã giao dịch mới) */
+export const gatewayAttemptSchema = new Schema(
   {
     txnRef: { type: String, required: true }, // vnp_TxnRef — DUY NHẤT toàn hệ thống (index ở config/database.js)
     amount: { type: Number, required: true, min: 0 }, // VND tại thời điểm tạo link
-    createDate: { type: String, required: true }, // vnp_CreateDate (yyyyMMddHHmmss giờ VN) — cần cho querydr
+    createDate: { type: String, default: "" }, // VNPay: vnp_CreateDate (yyyyMMddHHmmss giờ VN) — cần cho querydr
+    providerRef: { type: String, default: "" }, // payOS: paymentLinkId · MoMo: requestId lúc tạo
     expireAt: { type: Date, required: true },
     url: { type: String, select: false }, // link đã ký — dùng lại khi khách bấm lại trong thời hạn
     status: { type: String, enum: ["pending", "paid", "failed", "expired"], default: "pending" },
@@ -67,12 +78,13 @@ export const customerSchema = new Schema(
   { _id: false },
 );
 
-/** Giao dịch VNPay: txnRef / expireAt = lần thanh toán MỚI NHẤT */
-export const vnpaySchema = new Schema(
+/** Giao dịch qua cổng thanh toán: txnRef / expireAt = lần thanh toán MỚI NHẤT */
+export const gatewaySchema = new Schema(
   {
     txnRef: { type: String, default: "" },
     expireAt: { type: Date, default: null },
-    attempts: { type: [vnpayAttemptSchema], default: () => [] },
+    provider: { type: String, enum: ONLINE_METHODS }, // cổng đã dùng
+    attempts: { type: [gatewayAttemptSchema], default: () => [] },
   },
   { _id: false },
 );
@@ -104,8 +116,8 @@ const orderSchema = new Schema(
     paidAt: { type: Date, default: null }, // lúc VNPay ghi nhận trừ tiền (vnp_PayDate)
     // [đơn chuyển khoản cũ] lúc khách bấm "Xác nhận đã thanh toán" — giữ để đọc dữ liệu cũ
     paymentClaimedAt: { type: Date, default: null },
-    // Giao dịch VNPay (đơn VNPay chỉ được tạo khi ĐÃ thanh toán — chép từ phiên thanh toán)
-    vnpay: { type: vnpaySchema, default: undefined },
+    // Giao dịch qua cổng (đơn trả online chỉ được tạo khi ĐÃ thanh toán — chép từ phiên thanh toán)
+    gateway: { type: gatewaySchema, default: undefined },
     // Nhật ký trạng thái tiền (đối soát: tiền về lúc nào, mã giao dịch nào)
     paymentHistory: { type: [paymentHistorySchema], default: () => [] },
     status: { type: String, enum: ORDER_STATUSES, default: "pending", index: true },

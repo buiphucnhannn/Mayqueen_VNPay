@@ -1,5 +1,6 @@
 /**
- * Lần thanh toán VNPay ĐANG DỞ của tab này (sessionStorage): đơn đã tạo, khách đang ở / vừa rời trang VNPay.
+ * Lần thanh toán online ĐANG DỞ của trình duyệt này (localStorage — app MoMo / ngân hàng hay mở trang kết quả ở TAB
+ * MỚI, vẫn phải nhận ra để dọn đúng giỏ hàng): phiên đã tạo, khách đang ở / vừa rời trang của cổng thanh toán.
  *
  * - GIỎ HÀNG ĐƯỢC GIỮ cho tới khi VNPay xác nhận đã trả tiền → khách bấm "Quay lại", hủy trên VNPay, thẻ lỗi…
  *   vẫn còn nguyên giỏ để thanh toán tiếp / đổi sang COD.
@@ -15,13 +16,13 @@ const TTL = 24 * 3600_000;
 /** { orderId, phone, sig, key } */
 export function rememberPendingCheckout(v) {
   try {
-    sessionStorage.setItem(KEY, JSON.stringify({ ...v, at: Date.now() }));
+    localStorage.setItem(KEY, JSON.stringify({ ...v, at: Date.now() }));
   } catch {}
 }
 
 export function pendingCheckout() {
   try {
-    const v = JSON.parse(sessionStorage.getItem(KEY) ?? "null");
+    const v = JSON.parse(localStorage.getItem(KEY) ?? "null");
     return v?.orderId && Date.now() - v.at < TTL ? v : null;
   } catch {
     return null;
@@ -30,11 +31,11 @@ export function pendingCheckout() {
 
 export function forgetPendingCheckout() {
   try {
-    sessionStorage.removeItem(KEY);
+    localStorage.removeItem(KEY);
   } catch {}
 }
 
-/** SĐT của đơn `orderId` nếu chính tab này vừa đặt, không thì "" */
+/** SĐT của đơn `orderId` nếu chính trình duyệt này vừa đặt, không thì "" */
 export const recalledPhone = (orderId) => {
   const v = pendingCheckout();
   return v?.orderId === orderId ? v.phone : "";

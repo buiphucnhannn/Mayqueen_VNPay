@@ -191,19 +191,22 @@ function LinesSummary({ lines }) {
   );
 }
 
-// Đơn trả trước: VNPay (hiện tại) hoặc chuyển khoản VietQR (đơn cũ)
-const isPrepaid = (order) =>
-  order?.paymentMethod === "vnpay" || order?.paymentMethod === "bank_transfer";
-const isVnpay = (order) => order?.paymentMethod === "vnpay";
+// Đơn trả trước: qua cổng online (VNPay / MoMo / VietQR) hoặc chuyển khoản tay của bản cũ (bank_transfer)
+const GATEWAYS = ["vnpay", "momo", "vietqr"];
+const isGateway = (order) => GATEWAYS.includes(order?.paymentMethod);
+const isPrepaid = (order) => isGateway(order) || order?.paymentMethod === "bank_transfer";
+const gatewayLabel = (order) => PAYMENT_METHOD[order?.paymentMethod]?.label ?? "VNPay";
+// giao dịch của cổng (đơn rất cũ lưu ở trường "vnpay")
+const gatewayOf = (order) => order?.gateway ?? order?.vnpay;
 // đơn rất cũ không có paymentStatus → coi là chưa nhận tiền
 const paymentStatusOf = (order) => order?.paymentStatus ?? "unpaid";
 const isPaidOrder = (order) => paymentStatusOf(order) === "paid";
 
-/** Nhãn thanh toán: COD (xám) · VNPay chờ / chưa thanh toán (vàng / xám) · Đã thanh toán (xanh) */
+/** Nhãn thanh toán: COD (xám) · Đã thanh toán qua VNPay / MoMo / VietQR (xanh) · chuyển khoản cũ */
 function PaymentBadge({ order }) {
   if (!isPrepaid(order)) return <Badge>{PAYMENT_METHOD.cod.label}</Badge>;
   const s = PAYMENT_STATUS[paymentStatusOf(order)] ?? PAYMENT_STATUS.unpaid;
-  const label = isVnpay(order) ? s.label : `CK cũ · ${s.label}`;
+  const label = isGateway(order) ? `${gatewayLabel(order)} · ${s.label}` : `CK cũ · ${s.label}`;
   return (
     <Badge tone={order.status === "cancelled" && !isPaidOrder(order) ? "neutral" : s.tone}>
       {label}
@@ -211,7 +214,7 @@ function PaymentBadge({ order }) {
   );
 }
 
-/** Lý do VNPay báo giao dịch không thành công (vnp_ResponseCode) → câu dễ hiểu */
+/** Lý do cổng báo giao dịch không thành công (VNPay vnp_ResponseCode / MoMo resultCode) → câu dễ hiểu */
 const VNPAY_REASON = {
   "09": "Thẻ chưa đăng ký Internet Banking",
   10: "Xác thực thẻ sai quá 3 lần",
@@ -224,6 +227,13 @@ const VNPAY_REASON = {
   75: "Ngân hàng đang bảo trì",
   79: "Nhập sai mật khẩu thanh toán quá số lần",
   91: "Khách chưa thanh toán",
+  // MoMo (resultCode)
+  1001: "Ví / tài khoản không đủ số dư",
+  1003: "Giao dịch đã bị hủy",
+  1004: "Vượt hạn mức thanh toán",
+  1005: "Mã thanh toán đã hết hạn",
+  1006: "Khách từ chối / hủy giao dịch",
+  1017: "Giao dịch đã bị hủy",
 };
 const reasonOf = (a) =>
   a.status === "expired"
@@ -235,6 +245,19 @@ const reasonOf = (a) =>
 function payMeans(a) {
   const card = String(a.cardType ?? "").toUpperCase();
   const bank = String(a.bankCode ?? "").toUpperCase();
+  // MoMo: payType (qr / webApp / app / napas / credit…)
+  if (bank === "MOMO")
+    return (
+      {
+        QR: "Quét mã QR bằng app MoMo",
+        WEBAPP: "App MoMo",
+        APP: "App MoMo",
+        NAPAS: "Thẻ ATM nội địa (qua MoMo)",
+        CREDIT: "Thẻ quốc tế (qua MoMo)",
+      }[card] ?? "Ví MoMo"
+    );
+  // VietQR (payOS): bankCode = tên ngân hàng của khách
+  if (card === "VIETQR") return `Chuyển khoản VietQR${a.bankCode ? ` · ${a.bankCode}` : ""}`;
   const cardLabel =
     card === "ATM"
       ? "Thẻ ATM nội địa"
@@ -279,14 +302,15 @@ function CopyChip({ value }) {
 }
 
 /**
- * Khối thanh toán trong ngăn chi tiết (đơn trả trước). CHỈ ĐỌC: trạng thái tiền do VNPay xác nhận tự động.
- * - Đã thanh toán: số tiền, lúc nào, bằng gì, mã giao dịch VNPay (để hoàn tiền / tra soát). Không có nút gì.
- * (Đơn VNPay chỉ được tạo khi khách ĐÃ trả tiền → không có nút gì. Phần "chưa thanh toán" chỉ còn cho dữ liệu cũ
+ * Khối thanh toán trong ngăn chi tiết (đơn trả trước). CHỈ ĐỌC: trạng thái tiền do cổng xác nhận tự động.
+ * - Đã thanh toán: số tiền, lúc nào, bằng gì, mã giao dịch của cổng (để hoàn tiền / tra soát). Không có nút gì.
+ * (Đơn trả online chỉ được tạo khi khách ĐÃ trả tiền → không có nút gì. Phần "chưa thanh toán" chỉ còn cho dữ liệu cũ
  * của bản thử nghiệm trước, khi đơn VNPay còn được tạo trước lúc trả tiền.)
  */
 function PaymentSection({ order }) {
   const paid = isPaidOrder(order);
-  const attempts = order.vnpay?.attempts ?? []; // cũ → mới
+  const attempts = gatewayOf(order)?.attempts ?? []; // cũ → mới
+  const label = gatewayLabel(order);
   const paidAttempts = attempts.filter((a) => a.status === "paid");
   const paidAttempt = paidAttempts[0];
   const latest = attempts.at(-1);
@@ -296,12 +320,12 @@ function PaymentSection({ order }) {
   const unpaidText = (() => {
     if (cancelled) return "Đơn đã hủy, khách chưa thanh toán.";
     if (paymentStatusOf(order) === "pending" && latest && new Date(latest.expireAt) > new Date())
-      return `Khách đang ở trang thanh toán VNPay (còn hạn đến ${dateTime(latest.expireAt).split(" ")[0]}).`;
+      return `Khách đang ở trang thanh toán ${label} (còn hạn đến ${dateTime(latest.expireAt).split(" ")[0]}).`;
     const r = latest ? reasonOf(latest) : "";
     return `Khách chưa thanh toán${r && r !== "Khách chưa thanh toán" ? ` — ${r.toLowerCase()}` : ""}.`;
   })();
 
-  if (!isVnpay(order))
+  if (!isGateway(order))
     return (
       <section className="rounded-2xl border border-amber-200 bg-amber-50/50 p-5 text-center">
         <div className="flex items-center justify-between gap-3">
@@ -329,7 +353,7 @@ function PaymentSection({ order }) {
     >
       <div className="flex items-center justify-between gap-3">
         <h3 className="eyebrow flex items-center gap-1.5 whitespace-nowrap">
-          <CreditCard className="size-3.5" aria-hidden="true" /> Thanh toán qua VNPay
+          <CreditCard className="size-3.5" aria-hidden="true" /> Thanh toán qua {label}
         </h3>
         <span className="shrink-0">
           <PaymentBadge order={order} />
@@ -355,7 +379,7 @@ function PaymentSection({ order }) {
             {paidAttempt?.transactionNo && (
               <div className="mx-auto mt-4 max-w-xs rounded-xl bg-white/80 px-4 py-3">
                 <p className="text-ink-muted text-[11px] tracking-wide uppercase">
-                  Mã giao dịch VNPay
+                  Mã giao dịch {label}
                 </p>
                 <p className="mt-1 flex items-center justify-center gap-2">
                   <span className="text-forest text-lg font-semibold tracking-wider tabular-nums">
@@ -364,14 +388,14 @@ function PaymentSection({ order }) {
                   <CopyChip value={paidAttempt.transactionNo} />
                 </p>
                 <p className="text-ink-muted mt-1 text-[11px]">
-                  Dùng khi cần hoàn tiền / tra soát với VNPay
+                  Dùng khi cần hoàn tiền / tra soát với {label}
                 </p>
               </div>
             )}
             {paidAttempts.length > 1 && (
               <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                 Khách đã thanh toán <strong>{paidAttempts.length} lần</strong> cho đơn này — cần
-                hoàn lại {paidAttempts.length - 1} lần qua trang quản trị VNPay (mã giao dịch:{" "}
+                hoàn lại {paidAttempts.length - 1} lần qua trang quản trị {label} (mã giao dịch:{" "}
                 {paidAttempts
                   .slice(1)
                   .map((a) => a.transactionNo)
@@ -380,8 +404,8 @@ function PaymentSection({ order }) {
               </p>
             )}
             <p className="mt-4 flex items-center justify-center gap-1.5 text-xs font-medium text-emerald-800">
-              <BadgeCheck className="size-4" aria-hidden="true" /> VNPay đã xác nhận tự động — không
-              cần kiểm tra thêm
+              <BadgeCheck className="size-4" aria-hidden="true" /> {label} đã xác nhận tự động —
+              không cần kiểm tra thêm
             </p>
           </>
         ) : (
@@ -389,8 +413,8 @@ function PaymentSection({ order }) {
             <p className="text-ink-soft mt-1.5 text-sm text-balance">{unpaidText}</p>
             {!cancelled && (
               <p className="text-ink-muted mt-1 text-xs text-balance">
-                Đơn thử nghiệm cũ (tạo trước khi khách trả tiền) — tự hủy sau 24 giờ nếu không thanh
-                toán.
+                Đơn thử nghiệm cũ (tạo trước khi khách trả tiền) — hệ thống tự hủy khi quá hạn nếu
+                không thanh toán.
               </p>
             )}
           </>
@@ -412,7 +436,7 @@ function PaymentSection({ order }) {
                 <li key={a.txnRef} className="flex items-center justify-between gap-3 py-2">
                   <span className="min-w-0">
                     <span className="text-forest font-semibold">Lần {i + 1}</span>
-                    {/* mở lúc = lúc khách vào trang VNPay; lần thành công thêm giờ trả tiền thật */}
+                    {/* mở lúc = lúc khách vào trang thanh toán của cổng; lần thành công thêm giờ trả tiền thật */}
                     <span className="text-ink-muted">
                       {" "}
                       · mở lúc {dateTime(a.createdAt)}
@@ -441,6 +465,8 @@ function friendlyPaymentEvent(h) {
   const note = String(h.note ?? "");
   if (/TRÙNG|mở lại|Tự hủy|đặt lại/i.test(note))
     return note.replace(/\s*\((IPN|Return URL|Truy vấn VNPay|Admin kiểm tra lại)\)/g, "");
+  // ghi chú mới đã viết sẵn bằng câu dễ hiểu (đủ tên cổng: VNPay / MoMo / VietQR)
+  if (/^Khách thanh toán thành công qua /.test(note)) return note;
   if (h.status === "paid") {
     const bank = /(?:·\s*|\()([A-Z]{2,12})\)?\s*$/.exec(note)?.[1];
     return `Khách thanh toán thành công qua VNPay${bank && bank !== "VNPAYQR" ? ` (${bank})` : ""}`;
@@ -453,7 +479,7 @@ function friendlyPaymentEvent(h) {
   }
   if (h.status === "expired") return "Hết thời gian thanh toán";
   if (h.status === "failed") {
-    const code = /mã (\d{2})/.exec(note)?.[1];
+    const code = /mã (\d+)/.exec(note)?.[1];
     return `Thanh toán chưa thành công${VNPAY_REASON[code] ? ` — ${VNPAY_REASON[code].toLowerCase()}` : ""}`;
   }
   return note;
@@ -548,13 +574,13 @@ function OrderDrawer({ order, onClose, onSaved, onDelete }) {
         unpaidShip
           ? {
               title: "Đơn trả trước chưa thanh toán",
-              message: `Đơn ${order.code} CHƯA được VNPay xác nhận thanh toán. Vẫn chuyển sang “${ORDER_STATUS[status].label}”?`,
+              message: `Đơn ${order.code} CHƯA được xác nhận thanh toán. Vẫn chuyển sang “${ORDER_STATUS[status].label}”?`,
               confirmLabel: "Vẫn chuyển",
               cancelLabel: "Kiểm tra lại",
             }
           : {
               title: `Hủy đơn đã thanh toán ${order.code}?`,
-              message: `Khách đã thanh toán ${formatPrice(order.total)} cho đơn này — nhớ hoàn tiền cho khách (trang quản trị merchant VNPay, theo mã giao dịch) sau khi hủy.`,
+              message: `Khách đã thanh toán ${formatPrice(order.total)} cho đơn này — nhớ hoàn tiền cho khách (trang quản trị merchant ${gatewayLabel(order)}, theo mã giao dịch) sau khi hủy.`,
               confirmLabel: "Hủy đơn",
               cancelLabel: "Giữ đơn",
               danger: true,
@@ -850,7 +876,7 @@ export default function OrdersPage() {
           items={statusTabs(ORDER_STATUS, stats)}
         />
         <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
-          {/* lọc theo thanh toán (COD / VNPay / đã thanh toán / chuyển khoản cũ) */}
+          {/* lọc theo thanh toán (COD / VNPay / MoMo / VietQR / đã thanh toán / chuyển khoản cũ) */}
           <Select
             aria-label="Lọc theo thanh toán"
             value={list.params.payment ?? ""}

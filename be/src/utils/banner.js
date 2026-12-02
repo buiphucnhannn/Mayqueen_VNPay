@@ -23,9 +23,9 @@ export function printStartupBanner({ name, version }) {
   // Production: log được lưu lại trên server → chỉ in 1 dòng trạng thái, không lộ host DB / tài khoản admin
   if (env.isProd) {
     const db = mongoose.connection.readyState === 1 ? "connected" : "disconnected";
-    const vnpay = env.vnpay.enabled ? (env.vnpay.sandbox ? "SANDBOX" : "live") : "off";
+    const mode = (g) => (g.enabled ? (g.sandbox ? "test" : "live") : "off");
     process.stdout.write(
-      `${name} v${version} ready - port ${env.port}, db ${db}, admin ${adminConfigured() ? "on" : "off"}, uploads ${env.cloudinary.enabled ? "on" : "off"}, vnpay ${vnpay}\n`,
+      `${name} v${version} ready - port ${env.port}, db ${db}, admin ${adminConfigured() ? "on" : "off"}, uploads ${env.cloudinary.enabled ? "on" : "off"}, vnpay ${mode(env.vnpay)}, momo ${mode(env.momo)}, vietqr ${mode(env.payos)}\n`,
     );
     return;
   }
@@ -54,6 +54,18 @@ export function printStartupBanner({ name, version }) {
       env.vnpay.enabled
         ? `${paint(env.vnpay.sandbox ? "yellow" : "green", env.vnpay.sandbox ? "sandbox" : "LIVE")} ${paint("dim", `tmn ${env.vnpay.tmnCode} · return → ${env.vnpay.returnOrigins[0] ?? "localhost"}`)}`
         : paint("yellow", "off (VNPAY_TMN_CODE / VNPAY_HASH_SECRET)"),
+    ],
+    [
+      "MoMo",
+      env.momo.enabled
+        ? `${paint(env.momo.sandbox ? "yellow" : "green", env.momo.sandbox ? "test" : "LIVE")} ${paint("dim", `partner ${env.momo.partnerCode}`)}`
+        : paint("yellow", "off - checkout shows 'coming soon' (MOMO_*)"),
+    ],
+    [
+      "VietQR",
+      env.payos.enabled
+        ? `${paint("green", "LIVE (payOS)")} ${paint("dim", `client ${env.payos.clientId.slice(0, 8)}...`)}`
+        : paint("yellow", "off - checkout shows 'coming soon' (PAYOS_*)"),
     ],
     [
       "Email notify",

@@ -38,8 +38,8 @@ export const faqs = [
   {
     q: t("Tôi có được kiểm tra hàng trước khi thanh toán?", "Can I check the order before paying?"),
     a: t(
-      "Có. Bạn được kiểm tra hàng trước khi nhận và thanh toán khi nhận hàng (COD) trên toàn quốc — đơn từ 500.000₫ được miễn phí vận chuyển. Nếu thanh toán trước online qua VNPay (quét mã QR bằng app ngân hàng), mọi đơn đều được miễn phí vận chuyển và bạn vẫn được đồng kiểm khi nhận hàng.",
-      "Yes. You can inspect your order and pay on delivery (COD) nationwide — orders over 500,000₫ ship free. Prepay online with VNPay (scan the QR code in your banking app) and every order ships free, and you can still inspect it on delivery.",
+      "Có. Bạn được kiểm tra hàng trước khi nhận và thanh toán khi nhận hàng (COD) trên toàn quốc — đơn từ 500.000₫ được miễn phí vận chuyển. Nếu thanh toán trước online (VNPay, ví MoMo hoặc chuyển khoản VietQR), mọi đơn đều được miễn phí vận chuyển và bạn vẫn được đồng kiểm khi nhận hàng.",
+      "Yes. You can inspect your order and pay on delivery (COD) nationwide — orders over 500,000₫ ship free. Prepay online (VNPay, MoMo or a VietQR transfer) and every order ships free, and you can still inspect it on delivery.",
     ),
   },
 ];

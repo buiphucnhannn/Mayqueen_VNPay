@@ -35,14 +35,15 @@ class OrderRepository extends BaseRepository {
         subtotal: s.subtotal,
         shippingFee: s.shippingFee,
         total: s.total,
-        paymentMethod: "vnpay",
+        paymentMethod: s.paymentMethod,
         paymentStatus: "paid",
         paidAt: s.paidAt,
-        vnpay: {
-          txnRef: s.vnpay.txnRef,
-          expireAt: s.vnpay.expireAt,
+        gateway: {
+          provider: s.gateway.provider ?? s.paymentMethod,
+          txnRef: s.gateway.txnRef,
+          expireAt: s.gateway.expireAt,
           // bỏ link thanh toán đã ký (không cần nữa)
-          attempts: s.vnpay.attempts.map(({ url: _url, ...a }) => a),
+          attempts: s.gateway.attempts.map(({ url: _url, ...a }) => a),
         },
         paymentHistory: s.paymentHistory,
         adminNote: s.adminNote,
@@ -58,16 +59,37 @@ class OrderRepository extends BaseRepository {
 
   /** Thêm 1 dòng nhật ký thanh toán vào đơn (VD khách trả trùng → cần hoàn tiền) */
   appendPaymentHistory(code, entry) {
+    // lần thanh toán đó (nếu có trong đơn) cũng đổi sang "paid" → khối thanh toán ở admin hiện đúng
+    const paidAttempt = entry.status === "paid" && entry.txnRef;
     return this.model
-      .findOneAndUpdate({ code }, { $push: { paymentHistory: entry } }, { returnDocument: "after" })
+      .findOneAndUpdate(
+        { code },
+        {
+          $push: { paymentHistory: entry },
+          ...(paidAttempt && { $set: { "gateway.attempts.$[a].status": "paid" } }),
+        },
+        {
+          returnDocument: "after",
+          ...(paidAttempt && { arrayFilters: [{ "a.txnRef": entry.txnRef }] }),
+        },
+      )
       .lean();
   }
 
-  /** [Dữ liệu cũ] đơn VNPay CHƯA trả tiền tạo trước khi chuyển sang phiên thanh toán → tự hủy khi quá hạn */
+  /** Trong các mã cho trước, mã nào ĐÃ có đơn */
+  async existingCodes(codes) {
+    const rows = await this.model
+      .find({ code: { $in: codes } })
+      .select("code")
+      .lean();
+    return new Set(rows.map((r) => r.code));
+  }
+
+  /** [Dữ liệu cũ] đơn trả online CHƯA trả tiền tạo trước khi chuyển sang phiên thanh toán → tự hủy khi quá hạn */
   findLegacyUnpaid(cutoff, limit = 100) {
     return this.model
       .find({
-        paymentMethod: "vnpay",
+        paymentMethod: { $in: ["vnpay", "momo", "vietqr"] },
         paymentStatus: { $ne: "paid" },
         status: "pending",
         createdAt: { $lt: cutoff },

@@ -54,8 +54,8 @@ export const createOrderSchema = z.object({
 export const listOrdersQuery = pageQuery.extend({
   status: z.enum(ORDER_STATUSES).optional(),
   q: searchQuery, // mã đơn / SĐT / tên khách
-  // lọc theo thanh toán: cod | vnpay | bank_transfer (đơn cũ) | paid
-  payment: z.enum(["cod", "vnpay", "bank_transfer", "paid"]).optional(),
+  // lọc theo thanh toán: cod | vnpay | momo | vietqr | bank_transfer (đơn cũ) | paid
+  payment: z.enum(["cod", "vnpay", "momo", "vietqr", "bank_transfer", "paid"]).optional(),
 });
 
 export const orderCodeParam = z.object({ code: z.string().trim().min(4).max(20) });
@@ -70,7 +70,7 @@ export const updateOrderSchema = z
   .refine((v) => v.status || v.adminNote !== undefined, "Không có gì để cập nhật");
 
 /**
- * Khách bấm "Thanh toán lại qua VNPay": mã đơn + (SĐT đặt hàng HOẶC retryToken do trang kết quả VNPay cấp).
+ * Khách bấm "Thanh toán lại" (VNPay / MoMo / VietQR): mã đơn + (SĐT đặt hàng HOẶC retryToken do trang kết quả VNPay cấp).
  */
 export const retryPaymentSchema = z
   .object({

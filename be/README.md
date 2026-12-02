@@ -134,7 +134,7 @@ POST /api/v1/orders
 
 ### Thanh toán online qua VNPay
 
-Hướng dẫn đăng ký sandbox, lấy key, cấu hình IPN, thẻ test, chuyển sang production: **[HUONG-DAN-VNPAY.md](../HUONG-DAN-VNPAY.md)**.
+Hướng dẫn đăng ký sandbox, lấy key, cấu hình IPN, thẻ test, chuyển sang production: **[HUONG-DAN-VNPAY.md](../HUONG-DAN-VNPAY.md)**. Ví MoMo (có key test công khai) và VietQR qua payOS: **[HUONG-DAN-THANH-TOAN-ONLINE.md](../HUONG-DAN-THANH-TOAN-ONLINE.md)**.
 
 - Khách chọn **VNPay** → đơn **miễn phí vận chuyển** (`shippingFeeFor`) → đơn được tạo với `paymentStatus: "pending"` + link VNPay đã ký (HMAC-SHA512) → trình duyệt chuyển sang VNPay.
 - **IPN** (`/payments/vnpay/ipn`) là nguồn chính ghi nhận tiền: kiểm chữ ký, mã đơn, số tiền rồi ghi `paid` / `failed` **nguyên tử** (IPN gửi lại nhiều lần, chạy song song với trang kết quả cũng không ghi trùng).

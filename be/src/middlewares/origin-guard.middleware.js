@@ -26,8 +26,13 @@ function sameSite(req, origin) {
  * không gửi được header tùy chỉnh) và nếu có Origin thì phải là chính tên miền website (tự nhận)
  * hoặc thuộc CORS_ORIGINS (chỉ cần khi một tên miền KHÁC gọi thẳng API).
  */
+// IPN / webhook của cổng thanh toán (MoMo, payOS gọi POST máy chủ → máy chủ): không có cookie đăng nhập nên CSRF
+// không áp dụng; được bảo vệ bằng chữ ký HMAC của cổng (payment.service.js).
+const GATEWAY_IPN = /^\/api\/v1\/payments\/[a-z]+\/ipn$/;
+
 export function originGuard(req, _res, next) {
   if (SAFE.has(req.method)) return next();
+  if (req.method === "POST" && GATEWAY_IPN.test(req.path)) return next();
   if (req.get("x-requested-with") !== "fetch") {
     audit(req, "security.csrf_rejected", { path: req.path }, "warn");
     return next(ApiError.forbidden("Yêu cầu không hợp lệ", "CSRF_REJECTED"));

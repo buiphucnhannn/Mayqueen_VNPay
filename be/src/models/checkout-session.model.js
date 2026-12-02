@@ -1,20 +1,21 @@
 import { Schema, model } from "mongoose";
 import {
+  ONLINE_METHODS,
   customerSchema,
   orderLineSchema,
   paymentHistorySchema,
-  vnpaySchema,
+  gatewaySchema,
 } from "./order.model.js";
 import { consentSchema } from "./shared.schema.js";
 
 /**
- * PHIÊN THANH TOÁN VNPay — "giỏ hàng đã chốt" chờ khách trả tiền. KHÔNG phải đơn hàng.
+ * PHIÊN THANH TOÁN ONLINE (VNPay / MoMo / VietQR) — "giỏ hàng đã chốt" chờ khách trả tiền. KHÔNG phải đơn hàng.
  *
- * Khách bấm "Thanh toán qua VNPay" → tạo phiên (giá tính lại ở server, giữ sẵn MÃ ĐƠN) → chuyển sang VNPay.
- * VNPay xác nhận đã trả tiền → tạo ĐƠN HÀNG thật (cùng mã) từ phiên này (payment.service.js). Khách hủy / không
+ * Khách bấm thanh toán → tạo phiên (giá tính lại ở server, giữ sẵn MÃ ĐƠN) → chuyển sang cổng thanh toán.
+ * Cổng xác nhận đã trả tiền → tạo ĐƠN HÀNG thật (cùng mã) từ phiên này (payment.service.js). Khách hủy / không
  * trả → không có đơn nào, admin không thấy gì; phiên tự xóa sau PURGE_DAYS ngày (TTL index).
  *
- * Trường tiền / VNPay đặt TRÙNG TÊN với đơn hàng (paymentStatus, vnpay, paymentHistory…) → dùng chung logic ghi
+ * Trường tiền / cổng thanh toán đặt TRÙNG TÊN với đơn hàng (paymentStatus, gateway, paymentHistory…) → dùng chung logic ghi
  * nhận kết quả giao dịch.
  */
 export const SESSION_STATUSES = [
@@ -33,7 +34,7 @@ const sessionSchema = new Schema(
     subtotal: { type: Number, required: true, min: 0 },
     shippingFee: { type: Number, required: true, min: 0 },
     total: { type: Number, required: true, min: 0 },
-    paymentMethod: { type: String, enum: ["vnpay"], default: "vnpay" },
+    paymentMethod: { type: String, enum: ONLINE_METHODS, required: true },
     paymentStatus: {
       type: String,
       enum: ["pending", "paid", "failed", "expired"],
@@ -41,7 +42,7 @@ const sessionSchema = new Schema(
     },
     paidAt: { type: Date, default: null },
     status: { type: String, enum: SESSION_STATUSES, default: "open" },
-    vnpay: { type: vnpaySchema, required: true },
+    gateway: { type: gatewaySchema, required: true },
     paymentHistory: { type: [paymentHistorySchema], default: () => [] },
     adminNote: { type: String, trim: true, maxlength: 2000, default: "" }, // chép sang đơn (VD nghi bot)
     lang: { type: String, enum: ["vi", "en"], default: "vi" },
@@ -54,12 +55,13 @@ const sessionSchema = new Schema(
 );
 
 sessionSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
-// IPN / Return URL tìm phiên theo mã giao dịch VNPay — DUY NHẤT
+// IPN / Return URL tìm phiên theo mã giao dịch của cổng — DUY NHẤT
 sessionSchema.index(
-  { "vnpay.attempts.txnRef": 1 },
-  { unique: true, partialFilterExpression: { "vnpay.attempts.txnRef": { $exists: true } } },
+  { "gateway.attempts.txnRef": 1 },
+  { unique: true, partialFilterExpression: { "gateway.attempts.txnRef": { $exists: true } } },
 );
-sessionSchema.index({ paymentStatus: 1, "vnpay.expireAt": 1 }); // job đối soát: phiên chờ đã hết hạn link
+sessionSchema.index({ paymentStatus: 1, "gateway.expireAt": 1 }); // job đối soát: phiên chờ đã hết hạn link
+sessionSchema.index({ "gateway.attempts.status": 1, "gateway.attempts.expireAt": 1 }); // lần thanh toán còn chờ
 sessionSchema.index({ purgeAt: 1 }, { expireAfterSeconds: 0 });
 
 export const CheckoutSession = model("CheckoutSession", sessionSchema);

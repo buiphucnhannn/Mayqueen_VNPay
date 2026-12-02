@@ -1,35 +1,46 @@
+import { notFound } from "next/navigation";
 import PageHero from "@/components/layout/PageHero";
-import VnpayResult from "@/components/payment/VnpayResult";
+import PaymentResult from "@/components/payment/PaymentResult";
+import { ONLINE_METHODS, gatewayText } from "@/components/payment/gateways";
 import Container from "@/components/ui/Container";
 import { siteConfig } from "@/config/site";
 import { heroImages } from "@/data/images";
 import { ui } from "@/data/ui";
-import { href, localize } from "@/i18n";
+import { LOCALES, href, localize } from "@/i18n";
 import { pageMeta } from "@/lib/seo";
+
+/**
+ * Trang kết quả thanh toán của từng cổng: /thanh-toan/<vnpay|momo|vietqr> (EN: /en/checkout/<…>) — cổng đưa khách
+ * về đây sau khi thanh toán (xem be/src/services/payment.service.js, returnPath).
+ */
+export function generateStaticParams() {
+  return LOCALES.flatMap((lang) => ONLINE_METHODS.map((gateway) => ({ lang, gateway })));
+}
 
 const TITLE = { vi: "Kết quả thanh toán", en: "Payment result" };
 // Banner cùng bố cục trang Đặt hàng: dòng nhỏ + tiêu đề 2 màu + câu mô tả
 const HERO = {
   vi: {
-    eyebrow: "Thanh toán online qua VNPay",
+    eyebrow: "Thanh toán online qua {name}",
     title: "Kết quả",
     accent: "thanh toán",
-    text: "Cảm ơn bạn đã tin chọn Mayqueen — kết quả thanh toán đơn hàng của bạn ở ngay bên dưới.",
+    text: "Kết quả thanh toán đơn hàng của bạn được xác nhận trực tiếp với cổng thanh toán, ở ngay bên dưới.",
   },
   en: {
-    eyebrow: "Online payment with VNPay",
+    eyebrow: "Online payment with {name}",
     title: "Payment",
     accent: "result",
-    text: "Thank you for choosing Mayqueen — your order's payment result is right below.",
+    text: "Your payment result, confirmed directly with the payment provider, is right below.",
   },
 };
 
 export async function generateMetadata({ params }) {
-  const { lang } = await params;
+  const { lang, gateway } = await params;
+  const path = `/thanh-toan/${gateway}`;
   return {
     ...pageMeta({
       lang,
-      path: { vi: "/thanh-toan/vnpay", en: "/thanh-toan/vnpay" },
+      path: { vi: path, en: path },
       title: TITLE[lang] ?? TITLE.vi,
       description: TITLE[lang] ?? TITLE.vi,
     }),
@@ -39,9 +50,9 @@ export async function generateMetadata({ params }) {
   };
 }
 
-/** VNPay đưa khách về đây (vnp_ReturnUrl) sau khi thanh toán — xem be/src/services/payment.service.js */
-export default async function VnpayReturnPage({ params }) {
-  const { lang } = await params;
+export default async function PaymentResultPage({ params }) {
+  const { lang, gateway } = await params;
+  if (!ONLINE_METHODS.includes(gateway)) notFound();
   const L = localize(ui, lang);
   const site = localize(siteConfig, lang);
   const H = HERO[lang] ?? HERO.vi;
@@ -58,14 +69,14 @@ export default async function VnpayReturnPage({ params }) {
           { label: L.checkout.title, href: href(lang, "/thanh-toan") },
           { label: TITLE[lang] ?? TITLE.vi },
         ]}
-        eyebrow={H.eyebrow}
+        eyebrow={H.eyebrow.replace("{name}", gatewayText(lang, gateway).name)}
         title={H.title}
         accent={H.accent}
         text={H.text}
       />
       <section className="bg-cream section-y">
         <Container wide>
-          <VnpayResult lang={lang} hotline={{ phone: site.phone }} />
+          <PaymentResult lang={lang} method={gateway} hotline={{ phone: site.phone }} />
         </Container>
       </section>
     </>

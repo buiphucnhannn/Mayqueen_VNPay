@@ -11,10 +11,12 @@ import {
   CheckCircle2,
   CreditCard,
   Loader2,
+  QrCode,
   ShieldCheck,
   ShoppingBag,
   Trash2,
   Truck,
+  Wallet,
 } from "lucide-react";
 import QtyStepper from "@/components/cart/QtyStepper";
 import Button from "@/components/ui/Button";
@@ -30,6 +32,7 @@ import {
   pendingCheckout,
   rememberPendingCheckout,
 } from "@/components/payment/vnpay-session";
+import { COMING_SOON, GATEWAY_DOWN, gatewayText, isOnline } from "@/components/payment/gateways";
 import {
   NAME_MAX,
   cleanName,
@@ -46,14 +49,7 @@ const LAST_ORDER = "mq_last_order"; // sessionStorage: đơn vừa đặt (hiệ
 // Thông báo lỗi riêng của trang đặt hàng (theo ngôn ngữ trang)
 const MESSAGES = {
   vi: {
-    payVnpay: "Thanh toán qua VNPay",
-    redirecting: "Đang chuyển sang VNPay…",
     stepsTitle: "Thanh toán chỉ với 3 bước",
-    steps: [
-      "Bấm nút “Thanh toán qua VNPay”.",
-      "Mở app ngân hàng hoặc ví điện tử, quét mã QR trên trang VNPay.",
-      "Thanh toán xong, website tự đưa bạn quay lại để xem kết quả đơn hàng.",
-    ],
     stepsNote: "Trả tiền xong là đơn được xác nhận ngay, lại còn miễn phí giao hàng.",
     codTitle: "Nhận hàng rồi mới trả tiền",
     codSteps: [
@@ -63,10 +59,6 @@ const MESSAGES = {
     ],
     codFree: "Đơn của bạn được miễn phí giao hàng.",
     codFreeFrom: "Đơn từ {amount} được miễn phí giao hàng.",
-    vnpayBoxTitle: "Thanh toán an toàn qua VNPay",
-    vnpayBoxText:
-      "Bạn sẽ được chuyển sang trang VNPay để quét mã QR. Giao dịch do VNPay xử lý và bảo mật, Mayqueen không lưu thông tin tài khoản của bạn.",
-    vnpayHint: "Bạn có 15 phút để hoàn tất thanh toán.",
     network:
       "Mạng chậm hoặc mất kết nối nên chưa nhận được xác nhận. Vui lòng bấm “{button}” lại — hệ thống không tạo trùng đơn — hoặc gọi hotline {phone}.",
     priceChanged:
@@ -78,19 +70,13 @@ const MESSAGES = {
     payUnavailable:
       "Thanh toán online tạm thời chưa hỗ trợ. Vui lòng chọn thanh toán khi nhận hàng (COD) hoặc gọi hotline {phone}.",
     payLinkError:
-      "Chưa mở được trang VNPay. Giỏ hàng vẫn được giữ — bạn bấm thanh toán lại nhé, hoặc gọi hotline {phone}.",
-    orPrepay: "Hoặc thanh toán trước qua VNPay để được miễn phí vận chuyển ngay.",
-    paidBadge: "Đã thanh toán qua VNPay",
+      "Chưa mở được trang thanh toán. Giỏ hàng vẫn được giữ — bạn bấm thanh toán lại nhé, hoặc gọi hotline {phone}.",
+    orPrepay: "Hoặc thanh toán trước online để được miễn phí vận chuyển ngay.",
+    tooManyAttempts:
+      "Bạn đã thử thanh toán nhiều lần. Vui lòng chọn hình thức thanh toán khác, hoặc gọi hotline {phone} để được hỗ trợ.",
   },
   en: {
-    payVnpay: "Pay with VNPay",
-    redirecting: "Redirecting to VNPay…",
     stepsTitle: "Pay in just 3 steps",
-    steps: [
-      "Press “Pay with VNPay”.",
-      "Open your banking or e-wallet app and scan the QR code on VNPay.",
-      "Once paid, you'll be brought straight back here to see your order status.",
-    ],
     stepsNote: "Your order is confirmed as soon as you pay — and shipping is free.",
     codTitle: "Receive first, pay later",
     codSteps: [
@@ -100,12 +86,8 @@ const MESSAGES = {
     ],
     codFree: "Your order ships free.",
     codFreeFrom: "Orders from {amount} ship free.",
-    vnpayBoxTitle: "Pay securely with VNPay",
-    vnpayBoxText:
-      "You'll be taken to VNPay to scan the QR code. VNPay processes and secures the payment — Mayqueen never stores your account details.",
-    vnpayHint: "You have 15 minutes to complete your payment.",
     network:
-      "Your connection is slow or offline, so we couldn't confirm your order. Please press “{button}” again — you won't be charged twice — or call {phone}.",
+      "Your connection is slow or offline, so we couldn't confirm your order. Please press “{button}” again — we won't create a duplicate order — or call {phone}.",
     priceChanged:
       "Prices were just updated; your new total is {total}. Please review your order and press “{button}” to confirm.",
     unavailable:
@@ -115,9 +97,10 @@ const MESSAGES = {
     payUnavailable:
       "Online payment is temporarily unavailable. Please choose cash on delivery (COD) or call {phone}.",
     payLinkError:
-      "We couldn't open VNPay. Your bag is saved — just press pay again, or call {phone}.",
-    orPrepay: "Or prepay with VNPay to get free shipping right away.",
-    paidBadge: "Paid with VNPay",
+      "We couldn't open the payment page. Your bag is saved — just press pay again, or call {phone}.",
+    orPrepay: "Or prepay online to get free shipping right away.",
+    tooManyAttempts:
+      "You've tried to pay several times. Please choose another payment method, or call {phone} for help.",
   },
 };
 
@@ -132,8 +115,21 @@ const newKey = () =>
  * Tên hình thức thanh toán: phần trong ngoặc "(COD)" giữ NGUYÊN KHỐI — màn hẹp thì cả ngoặc
  * xuống dòng cùng nhau, không bị ngắt giữa ngoặc.
  */
-// Từ ghép tiếng Việt KHÔNG được ngắt đôi ("nhận / hàng", "qua / VNPay") → nối bằng khoảng trắng không ngắt dòng
-const COMPOUNDS = ["Thanh toán", "nhận hàng", "qua VNPay", "Cash on", "with VNPay"];
+// Từ ghép tiếng Việt KHÔNG được ngắt đôi ("nhận / hàng", "qua / VNPay", "Ví / MoMo") → nối bằng khoảng trắng không
+// ngắt dòng
+const COMPOUNDS = [
+  "Thanh toán",
+  "nhận hàng",
+  "qua VNPay",
+  "ví MoMo",
+  "qua VietQR",
+  "Chuyển khoản",
+  "Cash on",
+  "with VNPay",
+  "MoMo e-wallet",
+  "via VietQR",
+  "bank transfer",
+];
 const keepWords = (s) => COMPOUNDS.reduce((acc, w) => acc.replace(w, w.replace(/ /g, "\u00a0")), s);
 
 function PayTitle({ text }) {
@@ -147,11 +143,25 @@ function PayTitle({ text }) {
 }
 
 const PAY_COD = "cod";
-const PAY_VNPAY = "vnpay";
+// Thẻ chọn hình thức thanh toán (thứ tự hiển thị) — icon của từng cổng online
+/** Nhớ đơn vừa đặt (tải lại trang vẫn thấy màn "Đặt hàng thành công", giữ 30 phút trong tab này) */
+function saveLastOrder(order) {
+  try {
+    sessionStorage.setItem(LAST_ORDER, JSON.stringify({ ...order, at: Date.now() }));
+  } catch {}
+}
 
-// Trang đặt hàng: thông tin giao hàng + hình thức thanh toán (COD / VNPay) + tóm tắt đơn.
+const PAYMENT_OPTIONS = [
+  { value: PAY_COD, Icon: Banknote },
+  { value: "vnpay", Icon: CreditCard },
+  { value: "momo", Icon: Wallet },
+  { value: "vietqr", Icon: QrCode },
+];
+
+// Trang đặt hàng: thông tin giao hàng + hình thức thanh toán (COD / VNPay / MoMo / VietQR) + tóm tắt đơn.
 // Gửi tới backend POST /api/v1/orders (be/) — backend tính lại giá + phí ship theo đúng luật bên dưới.
-// VNPay: backend trả paymentUrl (link VNPay đã ký) → trình duyệt chuyển sang VNPay; kết quả ở /thanh-toan/vnpay.
+// Thanh toán online: backend trả paymentUrl (link của cổng) → trình duyệt chuyển sang cổng; kết quả ở
+// /thanh-toan/<vnpay|momo|vietqr>. Cổng chưa có key → "Sắp ra mắt" (GET /api/v1/payments/methods).
 export default function CheckoutForm({ labels }) {
   const {
     lang,
@@ -164,19 +174,69 @@ export default function CheckoutForm({ labels }) {
     clear,
   } = useCart();
   const [paymentMethod, setPaymentMethod] = useState(PAY_COD);
-  // Trả trước qua VNPay → miễn phí vận chuyển; COD → theo ngưỡng freeship (giỏ hàng tính sẵn).
+  const online = isOnline(paymentMethod);
+  const gw = gatewayText(lang, paymentMethod); // chữ của cổng đang chọn (VNPay / MoMo / VietQR)
+  // Trả trước online → miễn phí vận chuyển; COD → theo ngưỡng freeship (giỏ hàng tính sẵn).
   // Giữ ĐỒNG BỘ với shippingFeeFor ở be/src/services/payment.service.js
-  const shipping = paymentMethod === PAY_VNPAY ? 0 : codShipping;
+  const shipping = online ? 0 : codShipping;
   const total = subtotal + shipping;
-  // Bấm VNPay → cuộn mượt xuống cho thấy trọn khung VNPay + ô đồng ý + nút thanh toán (đáy khung "Đơn hàng của
-  // bạn" chạm đáy màn hình); bấm lại COD → cuộn về đúng chỗ cũ.
+
+  // Cổng nào đang mở (backend đã có key). Chưa tải xong → coi như mở (backend vẫn kiểm tra lại khi đặt).
+  // Cổng đang lỗi (hết hạn mức gói, bảo trì…) → backend báo down → "Tạm gián đoạn", mời chọn hình thức khác.
+  const [gateways, setGateways] = useState(null);
+  const loadGateways = () =>
+    api("/payments/methods", { retry: false, timeout: 15_000 }).then((r) => r.data);
+  useEffect(() => {
+    let alive = true;
+    loadGateways()
+      .then((data) => alive && setGateways(data))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const isDown = (method) => isOnline(method) && gateways?.[method]?.down === true;
+  const available = (method) =>
+    method === PAY_COD || (gateways?.[method]?.enabled !== false && !isDown(method));
+  // Bấm cổng chưa mở / đang gián đoạn → báo ngay dưới các lựa chọn, giữ nguyên hình thức đang chọn
+  const [comingSoon, setComingSoon] = useState(null);
+  const noticeRef = useRef(null);
+  /** Cổng vừa báo lỗi khi tạo giao dịch → đánh dấu "Tạm gián đoạn", hiện lời mời đổi hình thức, cuộn tới đó */
+  const markDown = (method) => {
+    setGateways((g) => ({ ...g, [method]: { ...g?.[method], enabled: true, down: true } }));
+    setComingSoon(method);
+    setFormError("");
+    requestAnimationFrame(() => {
+      const el = noticeRef.current?.closest("[role=radiogroup]") ?? noticeRef.current;
+      if (!el) return;
+      const y = el.getBoundingClientRect().top + window.scrollY - 120;
+      if (window.__lenis) window.__lenis.scrollTo(y, { duration: 0.8 });
+      else window.scrollTo({ top: y, behavior: "smooth" });
+    });
+  };
+
+  // Bấm 1 cổng online (từ COD) → cuộn mượt xuống cho thấy trọn khung giới thiệu + ô đồng ý + nút thanh toán (đáy
+  // khung "Đơn hàng của bạn" chạm đáy màn hình); bấm lại COD → cuộn về đúng chỗ cũ.
   const summaryRef = useRef(null);
-  const vnpayBoxRef = useRef(null);
-  const scrollIntent = useRef(null); // "toVnpay" | "back" — chỉ cuộn khi khách vừa bấm chọn
+  const gatewayBoxRef = useRef(null);
+  const scrollIntent = useRef(null); // "toOnline" | "back" — chỉ cuộn khi khách vừa bấm chọn
   const scrollBefore = useRef(null);
   const selectPayment = (method) => {
+    if (!available(method)) {
+      // cổng đang gián đoạn: hỏi lại backend — đã chạy lại thì lần bấm sau chọn được
+      if (isDown(method))
+        loadGateways()
+          .then((data) => {
+            setGateways(data);
+            // đã chạy lại → bỏ lời nhắc (khách bấm lại là chọn được)
+            if (data?.[method]?.enabled && !data[method].down) setComingSoon(null);
+          })
+          .catch(() => {});
+      return setComingSoon(method);
+    }
+    setComingSoon(null);
     if (method === paymentMethod) return;
-    scrollIntent.current = method === PAY_VNPAY ? "toVnpay" : "back";
+    if (isOnline(method) !== online) scrollIntent.current = isOnline(method) ? "toOnline" : "back";
     setPaymentMethod(method);
   };
   useEffect(() => {
@@ -192,10 +252,10 @@ export default function CheckoutForm({ labels }) {
       scrollBefore.current = null;
       return;
     }
-    // đợi khung VNPay vẽ xong rồi mới đo vị trí
+    // đợi khung giới thiệu cổng vẽ xong rồi mới đo vị trí
     requestAnimationFrame(() => {
       const form = summaryRef.current?.closest("form")?.getBoundingClientRect();
-      const box = vnpayBoxRef.current?.getBoundingClientRect();
+      const box = gatewayBoxRef.current?.getBoundingClientRect();
       const aside = summaryRef.current?.closest("aside");
       if (!form || !box || !aside) return;
       // Đích: ĐÁY FORM (2 cột cao bằng nhau) chạm đáy màn hình, chừa 24px → thấy trọn khung VNPay, ô đồng ý, nút
@@ -211,7 +271,7 @@ export default function CheckoutForm({ labels }) {
       to(window.scrollY + delta);
     });
   }, [paymentMethod]);
-  // đang chuyển sang VNPay (giữ nút ở trạng thái chờ, không cho bấm lại)
+  // đang chuyển sang cổng thanh toán (giữ nút ở trạng thái chờ, không cho bấm lại)
   const [redirecting, setRedirecting] = useState(false);
 
   const [values, setValues] = useState(initial);
@@ -242,8 +302,14 @@ export default function CheckoutForm({ labels }) {
   const [accepted, setAccepted] = useState(null); // { sig, total } — tổng mới khách đã được báo
   const router = useRouter();
   const msg = MESSAGES[lang] ?? MESSAGES.vi;
-  // chọn VNPay → nút cuối đổi thành "Thanh toán qua VNPay"
-  const buttonLabel = paymentMethod === PAY_VNPAY ? msg.payVnpay : labels.placeOrder;
+  // chọn cổng online → nút cuối đổi thành "Thanh toán qua <cổng>"
+  const buttonLabel = online ? gw.pay : labels.placeOrder;
+  const soon = COMING_SOON[lang] ?? COMING_SOON.vi;
+  const down = GATEWAY_DOWN[lang] ?? GATEWAY_DOWN.vi;
+  // hình thức đang chọn vừa bị gián đoạn → khóa nút, mời chọn hình thức khác
+  const blocked = online && isDown(paymentMethod);
+  // còn ít nhất 1 cổng online dùng được → mới mời "trả trước được freeship"
+  const anyOnline = PAYMENT_OPTIONS.some((o) => isOnline(o.value) && available(o.value));
   // false khi render ở server / lần vẽ đầu, true sau khi trình duyệt nhận trang (giỏ hàng đã đọc được)
   const hydrated = useSyncExternalStore(
     noopSubscribe,
@@ -285,10 +351,11 @@ export default function CheckoutForm({ labels }) {
     });
 
   /** Chuyển sang VNPay. Đơn trả về không kèm link (link cũ hết hạn) → xin link mới bằng mã đơn + SĐT */
-  const goToVnpay = async (placed, phone) => {
+  const wentToGateway = useRef(false); // đã chuyển sang cổng thanh toán (cho lần quay lại bằng Back)
+  const goToGateway = async (placed, phone) => {
     let url = placed.paymentUrl;
     if (!url) {
-      const res = await api("/payments/vnpay/retry", {
+      const res = await api("/payments/retry", {
         method: "POST",
         timeout: 20_000,
         body: { orderId: placed.orderId, phone, lang },
@@ -297,16 +364,19 @@ export default function CheckoutForm({ labels }) {
       url = res.data.paymentUrl;
     }
     if (!url) throw new Error("no payment url");
+    wentToGateway.current = true;
     setRedirecting(true);
     window.location.assign(url);
     return true;
   };
-  // Khách bấm "Quay lại" từ trang VNPay: trình duyệt khôi phục NGUYÊN trang cũ từ bộ nhớ (bfcache) — nút còn kẹt
-  // "Đang chuyển sang VNPay…" → mở khóa lại. Giỏ hàng + thông tin vẫn còn nguyên, bấm thanh toán là tiếp tục đúng
-  // phiên thanh toán cũ (không tạo phiên mới).
+  // Khách bấm "Quay lại" từ trang cổng thanh toán: trình duyệt khôi phục NGUYÊN trang cũ từ bộ nhớ (bfcache) — nút
+  // còn kẹt "Đang chuyển sang …" → mở khóa lại. Giỏ hàng + thông tin vẫn còn nguyên, bấm thanh toán là tiếp tục đúng
+  // phiên thanh toán cũ (không tạo phiên mới). Riêng khi phiên đã được trả tiền trong lúc đó (trang kết quả đã dọn
+  // giỏ) → tải lại trang để không hiện giỏ hàng cũ đã thanh toán.
   useEffect(() => {
     const onShow = (e) => {
       if (!e.persisted) return;
+      if (wentToGateway.current && !pendingCheckout()) return window.location.reload();
       locked.current = false;
       setRedirecting(false);
       setStatus("idle");
@@ -371,9 +441,9 @@ export default function CheckoutForm({ labels }) {
       // VNPay chưa trả tiền (mới có phiên thanh toán, CHƯA có đơn) → GIỮ NGUYÊN giỏ hàng + form (khách hủy / quay lại
       // vẫn thanh toán tiếp được), nhớ phiên của tab này rồi chuyển sang VNPay. Giỏ chỉ dọn khi đã trả tiền.
       // (Dọn giỏ ở đây = form biến thành "Giỏ hàng trống", trang co lại → giật xuống footer trước khi chuyển trang.)
-      if (placed.paymentMethod === PAY_VNPAY && placed.paymentStatus !== "paid") {
+      if (isOnline(placed.paymentMethod) && placed.paymentStatus !== "paid") {
         rememberPendingCheckout({ orderId: placed.orderId, phone, sig, key: attempt.current.key });
-        if (await goToVnpay(placed, phone)) return; // giữ "đang chuyển…" tới khi trang chuyển đi
+        if (await goToGateway(placed, phone)) return; // giữ "đang chuyển…" tới khi trang chuyển đi
         placed = { ...placed, paymentStatus: "paid" };
       }
 
@@ -385,9 +455,7 @@ export default function CheckoutForm({ labels }) {
       setAgree(false); // đơn sau khách tick lại (mỗi lần gửi thông tin = 1 lần đồng ý)
       setOrder(placed);
       locked.current = false; // màn "thành công" đã thay form → mở khoá sẵn cho lần mua sau
-      try {
-        sessionStorage.setItem(LAST_ORDER, JSON.stringify({ ...placed, at: Date.now() }));
-      } catch {}
+      saveLastOrder(placed);
     } catch (err) {
       locked.current = false;
       setStatus("error");
@@ -395,6 +463,19 @@ export default function CheckoutForm({ labels }) {
       // Đã có phiên thanh toán nhưng chưa mở được VNPay → giỏ + form còn nguyên; bấm lại = tiếp tục đúng phiên này.
       // Phiên đã hết hạn → quên phiên + mã chống trùng → lần bấm sau tạo phiên mới.
       if (placed) {
+        if (err.code === "GATEWAY_UNAVAILABLE") return markDown(placed.paymentMethod);
+        if (err.code === "PAYMENT_METHOD_UNAVAILABLE") {
+          // cổng vừa bị tắt → "Sắp ra mắt", chuyển về COD (đặt COD sẽ tự bỏ phiên online dở dang)
+          setGateways((g) => ({ ...g, [placed.paymentMethod]: { enabled: false } }));
+          setPaymentMethod(PAY_COD);
+          return setFormError(msg.payUnavailable.replace("{phone}", siteConfig.phone));
+        }
+        if (err.code === "GATEWAY_DECLINED")
+          return setFormError(
+            down.declined.replace("{name}", gatewayText(lang, placed.paymentMethod).name),
+          );
+        if (err.code === "TOO_MANY_ATTEMPTS")
+          return setFormError(msg.tooManyAttempts.replace("{phone}", siteConfig.phone));
         if (err.code === "SESSION_EXPIRED") {
           forgetPendingCheckout();
           attempt.current = null;
@@ -439,8 +520,16 @@ export default function CheckoutForm({ labels }) {
             .replace("{button}", buttonLabel),
         );
       } else if (err.code === "PAYMENT_METHOD_UNAVAILABLE") {
+        // cổng vừa bị tắt (hết key) → đánh dấu "Sắp ra mắt", chuyển về COD
+        setGateways((g) => ({ ...g, [paymentMethod]: { enabled: false } }));
         setPaymentMethod(PAY_COD);
         setFormError(msg.payUnavailable.replace("{phone}", siteConfig.phone));
+      } else if (err.code === "GATEWAY_DECLINED") {
+        // cổng không nhận riêng đơn này (VD số tiền ngoài hạn mức của ví) → mời thử lại / chọn cách khác
+        setFormError(down.declined.replace("{name}", gw.name));
+      } else if (err.code === "GATEWAY_UNAVAILABLE") {
+        // cổng tạm gián đoạn (hết hạn mức, bảo trì…) → "Tạm gián đoạn" + mời chọn hình thức khác
+        markDown(err.details?.[0]?.method ?? paymentMethod);
       } else if (err.status === 0)
         // mất mạng / quá lâu: đơn CÓ THỂ đã lưu → bấm lại an toàn nhờ mã chống trùng
         setFormError(
@@ -451,7 +540,7 @@ export default function CheckoutForm({ labels }) {
   };
 
   if (order) {
-    const paidOnline = order.paymentMethod === PAY_VNPAY && order.paymentStatus === "paid";
+    const paidOnline = isOnline(order.paymentMethod) && order.paymentStatus === "paid";
     const trackHref = `${href(lang, "/tra-cuu-don-hang")}?ma=${encodeURIComponent(order.orderId)}${order.phone ? `&sdt=${encodeURIComponent(order.phone)}` : ""}`;
     return (
       <div
@@ -471,7 +560,7 @@ export default function CheckoutForm({ labels }) {
         {paidOnline && (
           <p className="mt-4 inline-flex [animation:popIn_.4s_ease-out] items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-1.5 text-sm font-semibold text-emerald-800">
             <ShieldCheck className="size-4" aria-hidden="true" />
-            {msg.paidBadge}
+            {gatewayText(lang, order.paymentMethod).paidBadge}
           </p>
         )}
         <p className="bg-sage-50 mt-6 inline-block rounded-full px-5 py-2 text-sm">
@@ -596,29 +685,34 @@ export default function CheckoutForm({ labels }) {
           </div>
         </fieldset>
 
-        {/* LUÔN dãn cho đáy 2 cột bằng nhau (bấm COD ↔ VNPay thẻ không co giật). VNPay: phần dãn thêm có hướng dẫn
+        {/* LUÔN dãn cho đáy 2 cột bằng nhau (đổi hình thức thanh toán thẻ không co giật). Phần dãn thêm có hướng dẫn
             3 bước bên dưới nên không bị trống */}
         <fieldset className="reveal bg-pearl shadow-card rounded-lg p-5 sm:p-8 lg:flex-1">
           <legend className="sr-only">{labels.payment}</legend>
           <h2 className="text-forest font-serif text-2xl">{labels.payment}</h2>
           {/* Lời nhắc ưu đãi: trả trước được freeship */}
-          <p className="text-sage-800 mt-2 flex items-center gap-2 text-sm">
-            <Truck className="text-sage-600 size-4 shrink-0" aria-hidden="true" />
-            {labels.prepayTip}
-          </p>
-          {/* 2 thẻ chọn dạng radio thật (bàn phím: Tab vào nhóm, mũi tên để đổi) */}
+          {anyOnline && (
+            <p className="text-sage-800 mt-2 flex items-center gap-2 text-sm">
+              <Truck className="text-sage-600 size-4 shrink-0" aria-hidden="true" />
+              {labels.prepayTip}
+            </p>
+          )}
+          {/* Thẻ chọn dạng radio thật (bàn phím: Tab vào nhóm, mũi tên để đổi). Cổng chưa mở: mờ + "Sắp ra mắt",
+              bấm vào báo đang phát triển (không chọn được) */}
           <div role="radiogroup" aria-label={labels.payment} className="mt-5 grid gap-3">
-            {[
-              { value: PAY_COD, Icon: Banknote, title: labels.cod, note: labels.codNote },
-              {
-                value: PAY_VNPAY,
-                Icon: CreditCard,
-                title: labels.vnpay,
-                note: labels.vnpayNote,
-                badge: labels.freeShipBadge,
-              },
-            ].map(({ value, Icon, title, note, badge }) => {
+            {PAYMENT_OPTIONS.map(({ value, Icon }) => {
               const active = paymentMethod === value;
+              const ready = available(value);
+              const text = isOnline(value) ? gatewayText(lang, value) : null;
+              const title = text ? text.title : labels.cod;
+              const note = text ? text.note : labels.codNote;
+              const badge = !text
+                ? null
+                : ready
+                  ? labels.freeShipBadge
+                  : isDown(value)
+                    ? down.badge
+                    : soon.badge;
               return (
                 <label
                   key={value}
@@ -628,7 +722,9 @@ export default function CheckoutForm({ labels }) {
                     active
                       ? "border-sage-600 bg-sage-50"
                       : "border-forest/10 hover:border-sage-300 bg-white",
+                    !ready && "border-dashed opacity-70",
                   )}
+                  aria-disabled={!ready || undefined}
                 >
                   <input
                     type="radio"
@@ -636,6 +732,8 @@ export default function CheckoutForm({ labels }) {
                     value={value}
                     checked={active}
                     onChange={() => selectPayment(value)}
+                    aria-disabled={!ready || undefined}
+                    aria-describedby={comingSoon === value ? "pay-notice" : undefined}
                     className="sr-only"
                   />
                   <span
@@ -651,7 +749,12 @@ export default function CheckoutForm({ labels }) {
                     <span className="text-forest flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">
                       <PayTitle text={title} />
                       {badge && (
-                        <span className="bg-leaf-soft text-forest shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold tracking-wide whitespace-nowrap uppercase">
+                        <span
+                          className={cn(
+                            "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold tracking-wide whitespace-nowrap uppercase",
+                            ready ? "bg-leaf-soft text-forest" : "bg-sand text-ink-muted",
+                          )}
+                        >
                           {badge}
                         </span>
                       )}
@@ -670,13 +773,25 @@ export default function CheckoutForm({ labels }) {
               );
             })}
           </div>
+          {comingSoon && (
+            <p
+              id="pay-notice"
+              ref={noticeRef}
+              role={isDown(comingSoon) ? "alert" : "status"}
+              className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-pretty text-amber-900"
+            >
+              {(isDown(comingSoon) ? down.text : soon.text).replace(
+                "{name}",
+                gatewayText(lang, comingSoon).name,
+              )}
+            </p>
+          )}
 
           {/* Máy tính: hướng dẫn 3 bước theo hình thức đang chọn — lấp phần thẻ được kéo dài cho bằng cột phải
               thay vì để trống. Điện thoại: các thẻ xếp dọc, không có khoảng trống → ẩn. */}
           {(() => {
-            const vnpay = paymentMethod === PAY_VNPAY;
-            const steps = vnpay ? msg.steps : msg.codSteps;
-            const note = vnpay
+            const steps = online ? gw.steps : msg.codSteps;
+            const note = online
               ? msg.stepsNote
               : codShipping === 0
                 ? msg.codFree
@@ -687,7 +802,7 @@ export default function CheckoutForm({ labels }) {
             return (
               <div className="border-forest/10 mt-6 hidden border-t pt-6 lg:block">
                 <p className="text-forest text-sm font-semibold">
-                  {vnpay ? msg.stepsTitle : msg.codTitle}
+                  {online ? msg.stepsTitle : msg.codTitle}
                 </p>
                 <ol className="mt-4 space-y-3.5">
                   {steps.map((step, i) => (
@@ -808,21 +923,28 @@ export default function CheckoutForm({ labels }) {
                 {(lang === "en"
                   ? "Add {amount} more to get free shipping."
                   : "Mua thêm {amount} để được miễn phí vận chuyển."
-                ).replace(
-                  "{amount}",
-                  formatPrice(siteConfig.freeShipThreshold - subtotal, lang),
-                )}{" "}
-                <button
-                  type="button"
-                  onClick={() => selectPayment(PAY_VNPAY)}
-                  className="text-forest hover:text-sage-700 font-semibold transition-colors"
-                >
-                  {msg.orPrepay}
-                </button>
+                ).replace("{amount}", formatPrice(siteConfig.freeShipThreshold - subtotal, lang))}
+                {anyOnline && (
+                  <>
+                    {" "}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        selectPayment(
+                          PAYMENT_OPTIONS.find((o) => isOnline(o.value) && available(o.value))
+                            ?.value ?? "vnpay",
+                        )
+                      }
+                      className="text-forest hover:text-sage-700 font-semibold transition-colors"
+                    >
+                      {msg.orPrepay}
+                    </button>
+                  </>
+                )}
               </p>
             )}
-            {/* trả trước qua VNPay làm phí ship về 0 (dù chưa đủ ngưỡng) → nói rõ lý do */}
-            {paymentMethod === PAY_VNPAY && codShipping > 0 && (
+            {/* trả trước online làm phí ship về 0 (dù chưa đủ ngưỡng) → nói rõ lý do */}
+            {online && codShipping > 0 && (
               <p className="bg-sage-50 text-sage-800 -mt-1 rounded-xl px-3 py-2 text-xs leading-relaxed">
                 {labels.prepayFreeShip}
               </p>
@@ -832,10 +954,10 @@ export default function CheckoutForm({ labels }) {
               <dd className="text-forest font-serif text-3xl">{formatPrice(total, lang)}</dd>
             </div>
           </dl>
-          {/* Chọn VNPay → khung giới thiệu ngay dưới "Tổng cộng", sát nút thanh toán */}
-          {paymentMethod === PAY_VNPAY && (
+          {/* Chọn cổng online → khung giới thiệu ngay dưới "Tổng cộng", sát nút thanh toán */}
+          {online && (
             <div
-              ref={vnpayBoxRef}
+              ref={gatewayBoxRef}
               className="border-sage-200 bg-sage-50/50 mt-5 flex gap-3 rounded-3xl border p-4 text-left"
               aria-live="polite"
             >
@@ -843,8 +965,8 @@ export default function CheckoutForm({ labels }) {
                 <ShieldCheck className="size-5" aria-hidden="true" />
               </span>
               <div className="min-w-0">
-                <p className="text-forest text-[15px] font-semibold">{msg.vnpayBoxTitle}</p>
-                <p className="text-ink-soft mt-1 text-xs leading-relaxed">{msg.vnpayBoxText}</p>
+                <p className="text-forest text-[15px] font-semibold">{gw.boxTitle}</p>
+                <p className="text-ink-soft mt-1 text-xs leading-relaxed">{gw.boxText}</p>
               </div>
             </div>
           )}
@@ -871,29 +993,31 @@ export default function CheckoutForm({ labels }) {
           <Button
             type="submit"
             size="lg"
-            arrow
             className="mt-5 w-full"
-            disabled={status === "sending" || redirecting}
+            disabled={status === "sending" || redirecting || blocked}
+            arrow={!blocked}
           >
             {redirecting ? (
               <span className="inline-flex items-center gap-2">
                 <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                {msg.redirecting}
+                {gw.redirecting}
               </span>
             ) : status === "sending" ? (
               labels.sending
+            ) : blocked ? (
+              down.choose
             ) : (
               buttonLabel
             )}
           </Button>
-          {/* VNPay: nhắc thời hạn thanh toán (thay dòng "thông tin được bảo mật") */}
+          {/* Thanh toán online: nhắc thời hạn / cách quay lại (thay dòng "thông tin được bảo mật") */}
           <p
             className={cn(
               "mt-3 text-center text-xs",
-              paymentMethod === PAY_VNPAY ? "text-sage-800 font-medium" : "text-ink-muted",
+              online ? "text-sage-800 font-medium" : "text-ink-muted",
             )}
           >
-            {paymentMethod === PAY_VNPAY ? msg.vnpayHint : labels.secure}
+            {online ? gw.hint : labels.secure}
           </p>
         </div>
       </aside>

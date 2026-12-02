@@ -1,6 +1,11 @@
 import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
-import { leadEmail, orderEmail, paymentAlertEmail } from "../emails/templates.js";
+import {
+  gatewayAlertEmail,
+  leadEmail,
+  orderEmail,
+  paymentAlertEmail,
+} from "../emails/templates.js";
 import { productRepository } from "../repositories/product.repository.js";
 import { unitsFromProducts } from "../utils/pack.js";
 
@@ -101,6 +106,15 @@ export const notifyService = {
       order.code,
       () => paymentAlertEmail(order, message, { siteUrl: env.mail.siteUrl }),
       { key: `payment-alert-${order.code}-${Date.now()}` },
+    );
+  },
+  /** Cổng online không tạo được giao dịch (hết hạn mức, key bị khóa…) → khách đang được mời đổi cách trả */
+  gatewayAlert(gateway, reason, { rejected, minutes }) {
+    sendLater(
+      "gateway-alert",
+      gateway.id,
+      () => gatewayAlertEmail(gateway, reason, { rejected, minutes, siteUrl: env.mail.siteUrl }),
+      { key: `gateway-alert-${gateway.id}-${Date.now()}` },
     );
   },
   /**

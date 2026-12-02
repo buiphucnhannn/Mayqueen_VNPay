@@ -55,26 +55,62 @@ async function ensureCriticalIndexes() {
       "[db] không tạo được index idempotencyKey — vẫn chạy, chống trùng đơn bằng truy vấn",
     );
   }
+  // Dữ liệu cũ (chỉ hỗ trợ VNPay): trường "vnpay" → trường chung "gateway" (VNPay / MoMo / VietQR). Chạy 1 lần,
+  // lần sau không còn tài liệu nào khớp → không làm gì.
+  await migrateGatewayField();
   try {
-    // Mã giao dịch VNPay (vnp_TxnRef) DUY NHẤT: IPN tìm đơn theo mã này → 2 đơn trùng mã là ghi nhận tiền nhầm đơn.
-    // partialFilter: chỉ đơn có giao dịch VNPay (đơn COD / cũ không có trường này).
+    // Mã giao dịch của cổng thanh toán DUY NHẤT: IPN tìm đơn / phiên theo mã này → trùng mã là ghi nhận tiền nhầm.
+    // partialFilter: chỉ đơn trả online (đơn COD không có trường này).
     await orders.createIndex(
-      { "vnpay.attempts.txnRef": 1 },
+      { "gateway.attempts.txnRef": 1 },
       {
         unique: true,
-        partialFilterExpression: { "vnpay.attempts.txnRef": { $exists: true } },
-        name: "vnpay_attempts_txnRef_1",
+        partialFilterExpression: { "gateway.attempts.txnRef": { $exists: true } },
+        name: "gateway_attempts_txnRef_1",
       },
     );
   } catch (err) {
-    logger.warn({ err }, "[db] không tạo được index vnpay.attempts.txnRef");
+    logger.warn({ err }, "[db] không tạo được index gateway.attempts.txnRef");
   }
   try {
-    // Phiên thanh toán VNPay: mã đơn / mã giao dịch / mã chống trùng DUY NHẤT + TTL tự xóa phiên bỏ dở
+    // Phiên thanh toán: mã đơn / mã giao dịch / mã chống trùng DUY NHẤT + TTL tự xóa phiên bỏ dở
     const { CheckoutSession } = await import("../models/checkout-session.model.js");
     await CheckoutSession.createIndexes();
   } catch (err) {
     logger.warn({ err }, "[db] không tạo được index checkoutsessions");
+  }
+}
+
+async function migrateGatewayField() {
+  const db = mongoose.connection;
+  const dropIndex = (col, name) =>
+    db
+      .collection(col)
+      .dropIndex(name)
+      .catch(() => {}); // không có → bỏ qua
+  try {
+    for (const col of ["orders", "checkoutsessions"]) {
+      const r = await db
+        .collection(col)
+        .updateMany(
+          { vnpay: { $exists: true }, gateway: { $exists: false } },
+          { $rename: { vnpay: "gateway" } },
+        );
+      if (r.modifiedCount) {
+        await db
+          .collection(col)
+          .updateMany(
+            { gateway: { $exists: true }, "gateway.provider": { $exists: false } },
+            { $set: { "gateway.provider": "vnpay" } },
+          );
+        logger.info(`[db] chuyển ${r.modifiedCount} bản ghi ${col}: vnpay → gateway`);
+      }
+    }
+    await dropIndex("orders", "vnpay_attempts_txnRef_1");
+    await dropIndex("checkoutsessions", "vnpay.attempts.txnRef_1");
+    await dropIndex("checkoutsessions", "paymentStatus_1_vnpay.expireAt_1");
+  } catch (err) {
+    logger.warn({ err }, "[db] chuyển dữ liệu vnpay → gateway lỗi");
   }
 }
 

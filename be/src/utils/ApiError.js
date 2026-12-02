@@ -53,7 +53,7 @@ export class ApiError extends Error {
   static unprocessable(message = "Unprocessable entity", details) {
     return new ApiError(422, message, { details });
   }
-  static unavailable(message = "Service unavailable", code = "SERVICE_UNAVAILABLE") {
-    return new ApiError(503, message, { code });
+  static unavailable(message = "Service unavailable", code = "SERVICE_UNAVAILABLE", details) {
+    return new ApiError(503, message, { code, ...(details && { details }) });
   }
 }

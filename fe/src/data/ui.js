@@ -95,8 +95,8 @@ export const ui = {
     freeShipDone: t("Tuyệt! Đơn hàng được miễn phí vận chuyển", "Great! Your order ships free"),
     remove: t("Xóa", "Remove"),
     note: t(
-      "COD toàn quốc · Trả trước qua VNPay được freeship",
-      "Nationwide COD · Free shipping when you prepay with VNPay",
+      "COD toàn quốc · Trả trước online được freeship",
+      "Nationwide COD · Free shipping when you prepay online",
     ),
     upsell: t("Hoàn thiện liệu trình", "Complete your ritual"),
   },
@@ -105,7 +105,7 @@ export const ui = {
     // tên tab: ngắn, rõ việc khách đang làm (trang này noindex — không cần từ khóa SEO); layout thêm " | Mayqueen Slim"
     seoTitle: t("Đặt hàng", "Checkout"),
     // banner đầu trang (cùng bố cục các trang con: dòng nhỏ + tiêu đề 2 màu + mô tả)
-    eyebrow: t("COD hoặc VNPay", "Cash on delivery or VNPay"),
+    eyebrow: t("COD hoặc thanh toán online", "Cash on delivery or pay online"),
     heroTitle: t("Hoàn tất", "Complete"),
     heroAccent: t("đơn hàng", "your order"),
     text: t(
@@ -121,19 +121,15 @@ export const ui = {
     payment: t("Hình thức thanh toán", "Payment method"),
     cod: t("Thanh toán khi nhận hàng (COD)", "Cash on delivery (COD)"),
     codNote: t("Kiểm tra hàng rồi mới thanh toán", "Inspect your order, then pay"),
-    vnpay: t("Thanh toán online qua VNPay", "Pay online with VNPay"),
-    vnpayNote: t(
-      "Quét mã QR bằng app ngân hàng hoặc ví điện tử",
-      "Scan the QR code with your banking or e-wallet app",
-    ),
+    // tên + mô tả từng cổng online (VNPay / MoMo / VietQR): components/payment/gateways.js
     freeShipBadge: t("Freeship", "Free shipping"),
     prepayTip: t(
-      "Thanh toán trước qua VNPay được miễn phí vận chuyển",
-      "Prepay with VNPay and shipping is free",
+      "Thanh toán trước online (VNPay, MoMo, VietQR) được miễn phí vận chuyển",
+      "Prepay online (VNPay, MoMo, VietQR) and shipping is free",
     ),
     prepayFreeShip: t(
-      "Thanh toán trước qua VNPay nên đơn được miễn phí vận chuyển.",
-      "You're prepaying with VNPay, so shipping is free.",
+      "Thanh toán trước online nên đơn được miễn phí vận chuyển.",
+      "You're prepaying online, so shipping is free.",
     ),
     summary: t("Đơn hàng của bạn", "Your order"),
     subtotal: t("Tạm tính", "Subtotal"),
@@ -171,8 +167,8 @@ export const ui = {
       "Thank you for choosing Mayqueen. Our team will call you shortly to confirm your order.",
     ),
     thanksTextPaid: t(
-      "Cảm ơn bạn! Đơn hàng đã được thanh toán qua VNPay. Chuyên viên sẽ sớm gọi xác nhận giao hàng.",
-      "Thank you! Your order has been paid with VNPay. Our team will call you shortly to arrange delivery.",
+      "Cảm ơn bạn! Đơn hàng đã được thanh toán thành công. Chuyên viên sẽ sớm gọi xác nhận giao hàng.",
+      "Thank you! Your order has been paid. Our team will call you shortly to arrange delivery.",
     ),
     orderId: t("Mã đơn", "Order ID"),
     backHome: t("Về trang chủ", "Back to home"),
@@ -237,11 +233,13 @@ export const ui = {
     payment: t("Thanh toán", "Payment"),
     methods: {
       cod: t("Thanh toán khi nhận hàng (COD)", "Cash on delivery (COD)"),
-      vnpay: t("VNPay (thanh toán online)", "VNPay (online payment)"),
+      vnpay: t("Thanh toán qua VNPay", "VNPay online payment"),
+      momo: t("Thanh toán qua ví MoMo", "MoMo e-wallet"),
+      vietqr: t("Chuyển khoản qua VietQR", "Bank transfer via VietQR"),
       bank_transfer: t("Chuyển khoản ngân hàng", "Bank transfer"),
     },
     paid: t("Đã thanh toán", "Paid"),
-    // trạng thái tiền của đơn VNPay (khớp PAYMENT_STATUSES ở be/src/models/order.model.js)
+    // trạng thái tiền của đơn trả online (khớp PAYMENT_STATUSES ở be/src/models/order.model.js)
     paymentStates: {
       pending: t("Đang chờ thanh toán", "Awaiting payment"),
       failed: t("Chưa thanh toán", "Not paid"),

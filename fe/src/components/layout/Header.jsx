@@ -88,14 +88,8 @@ export default function Header({
   // Trang có banner ảnh lớn đầu trang (trang chủ, Cửa hàng, Sống đẹp + từng bài viết, Chính sách, Thanh toán)
   // → header mờ trong suốt; chỉ trang chi tiết sản phẩm (không có banner) dùng nền đặc.
   const isSeeThrough =
-    [
-      "/",
-      "/san-pham",
-      "/song-dep",
-      "/thanh-toan",
-      "/thanh-toan/vnpay",
-      "/tra-cuu-don-hang",
-    ].includes(pathname) ||
+    ["/", "/san-pham", "/song-dep", "/thanh-toan", "/tra-cuu-don-hang"].includes(pathname) ||
+    /^\/thanh-toan\/(vnpay|momo|vietqr)$/.test(pathname) || // trang kết quả thanh toán của từng cổng
     pathname.startsWith("/song-dep/") ||
     pathname.startsWith("/chinh-sach/");
   // Mục đang xem = đường dẫn khớp dài nhất (trang combo không làm sáng luôn "Cửa hàng")

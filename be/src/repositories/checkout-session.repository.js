@@ -2,7 +2,7 @@ import { CheckoutSession } from "../models/checkout-session.model.js";
 import { BaseRepository } from "./base.repository.js";
 
 /**
- * Phiên thanh toán VNPay. Mọi lần ghi kết quả giao dịch đều NGUYÊN TỬ + có điều kiện trạng thái → IPN gửi lại
+ * Phiên thanh toán online (VNPay / MoMo / VietQR). Mọi lần ghi kết quả giao dịch đều NGUYÊN TỬ + có điều kiện trạng thái → IPN gửi lại
  * nhiều lần, chạy song song với trang kết quả / job đối soát cũng không ghi sai, không tạo 2 đơn.
  */
 class CheckoutSessionRepository extends BaseRepository {
@@ -10,18 +10,18 @@ class CheckoutSessionRepository extends BaseRepository {
     super(CheckoutSession);
   }
 
-  /** withUrl: kèm link VNPay đã ký của các lần thanh toán (trường ẩn) */
+  /** withUrl: kèm link thanh toán đã ký của các lần thanh toán (trường ẩn) */
   findByCode(code, { withUrl = false } = {}) {
     const q = this.model.findOne({ code });
-    return (withUrl ? q.select("+vnpay.attempts.url") : q).lean();
+    return (withUrl ? q.select("+gateway.attempts.url") : q).lean();
   }
 
   findByIdempotencyKey(idempotencyKey) {
-    return this.model.findOne({ idempotencyKey }).select("+vnpay.attempts.url").lean();
+    return this.model.findOne({ idempotencyKey }).select("+gateway.attempts.url").lean();
   }
 
   findByTxnRef(txnRef) {
-    return this.model.findOne({ "vnpay.attempts.txnRef": txnRef }).lean();
+    return this.model.findOne({ "gateway.attempts.txnRef": txnRef }).lean();
   }
 
   codeExists(code) {
@@ -40,26 +40,26 @@ class CheckoutSessionRepository extends BaseRepository {
    * Thêm 1 lần thanh toán (khách "Thanh toán lại"). Chỉ khi phiên còn mở, chưa trả tiền và CHƯA có ai thêm lần
    * khác chen giữa (số lần đúng như lúc đọc) → bấm 2 tab cùng lúc không tạo 2 mã giao dịch trùng số thứ tự.
    */
-  pushVnpayAttempt(id, attempt, attemptsCount) {
+  pushAttempt(id, attempt, attemptsCount) {
     return this.model
       .findOneAndUpdate(
         {
           _id: id,
           status: "open",
           paymentStatus: { $ne: "paid" },
-          "vnpay.attempts": { $size: attemptsCount },
+          "gateway.attempts": { $size: attemptsCount },
         },
         {
           $set: {
             paymentStatus: "pending",
-            "vnpay.txnRef": attempt.txnRef,
-            "vnpay.expireAt": attempt.expireAt,
+            "gateway.txnRef": attempt.txnRef,
+            "gateway.expireAt": attempt.expireAt,
           },
-          $push: { "vnpay.attempts": attempt },
+          $push: { "gateway.attempts": attempt },
         },
         { returnDocument: "after", runValidators: true },
       )
-      .select("+vnpay.attempts.url")
+      .select("+gateway.attempts.url")
       .lean();
   }
 
@@ -71,7 +71,7 @@ class CheckoutSessionRepository extends BaseRepository {
     const now = new Date();
     return this.model
       .findOneAndUpdate(
-        { _id: session._id, paymentStatus: { $ne: "paid" }, "vnpay.attempts.txnRef": txnRef },
+        { _id: session._id, paymentStatus: { $ne: "paid" }, "gateway.attempts.txnRef": txnRef },
         {
           $set: {
             paymentStatus: "paid",
@@ -86,13 +86,13 @@ class CheckoutSessionRepository extends BaseRepository {
       .lean();
   }
 
-  /** Phiên ĐÃ trả tiền nhưng VNPay báo thêm 1 giao dịch thành công khác (khách trả 2 lần) → lưu lại để hoàn tiền */
+  /** Phiên ĐÃ trả tiền nhưng cổng báo thêm 1 giao dịch thành công khác (khách trả 2 lần) → lưu lại để hoàn tiền */
   recordExtraPayment(session, txnRef, fields, { source, note }) {
     return this.model
       .findOneAndUpdate(
         {
           _id: session._id,
-          "vnpay.attempts": { $elemMatch: { txnRef, status: { $ne: "paid" } } },
+          "gateway.attempts": { $elemMatch: { txnRef, status: { $ne: "paid" } } },
         },
         {
           $set: attemptSet("paid", fields),
@@ -108,7 +108,7 @@ class CheckoutSessionRepository extends BaseRepository {
    * của phiên; lần cũ hơn (khách đã bấm thanh toán lại) → chỉ cập nhật lần đó.
    */
   async markAttemptUnpaid(session, txnRef, status, fields, { source, note }) {
-    const attempts = session.vnpay?.attempts ?? [];
+    const attempts = session.gateway?.attempts ?? [];
     const isLatest = attempts.at(-1)?.txnRef === txnRef;
     const opts = {
       arrayFilters: [{ "a.txnRef": txnRef }],
@@ -122,7 +122,7 @@ class CheckoutSessionRepository extends BaseRepository {
           {
             _id: session._id,
             paymentStatus: "pending",
-            "vnpay.attempts": { ...attemptPending, $size: attempts.length },
+            "gateway.attempts": { ...attemptPending, $size: attempts.length },
           },
           {
             $set: { paymentStatus: status, ...attemptSet(status, fields) },
@@ -135,21 +135,33 @@ class CheckoutSessionRepository extends BaseRepository {
     }
     return this.model
       .findOneAndUpdate(
-        { _id: session._id, "vnpay.attempts": attemptPending },
+        { _id: session._id, "gateway.attempts": attemptPending },
         { $set: attemptSet(status, fields) },
         opts,
       )
       .lean();
   }
 
-  /** Phiên đang "chờ thanh toán" mà link đã hết hạn quá graceMs → hỏi VNPay để chốt */
+  /**
+   * Phiên có ÍT NHẤT 1 lần thanh toán còn "chờ" mà link đã hết hạn quá graceMs (kể cả lần cũ khi khách đã bấm thanh
+   * toán lại, kể cả phiên đã trả / bị thay thế — khách có thể trả ở link cũ) → hỏi cổng để chốt
+   */
   findStalePending(now, graceMs, limit = 50) {
     return this.model
       .find({
-        paymentStatus: "pending",
-        "vnpay.expireAt": { $lt: new Date(now.getTime() - graceMs) },
+        "gateway.attempts": {
+          $elemMatch: { status: "pending", expireAt: { $lt: new Date(now.getTime() - graceMs) } },
+        },
       })
-      .sort({ "vnpay.expireAt": 1 })
+      .sort({ updatedAt: 1 })
+      .limit(limit)
+      .lean();
+  }
+
+  /** Phiên đã trả tiền gần đây (job kiểm tra đã có đơn chưa — tự chữa khi tạo đơn lỗi sau lúc ghi nhận tiền) */
+  findPaidSince(since, limit = 200) {
+    return this.model
+      .find({ paymentStatus: "paid", paidAt: { $gte: since } })
       .limit(limit)
       .lean();
   }
@@ -165,7 +177,7 @@ class CheckoutSessionRepository extends BaseRepository {
 
 /** $set các trường của 1 lần thanh toán (dùng với arrayFilters "a") */
 function attemptSet(status, f = {}) {
-  const set = { "vnpay.attempts.$[a].status": status };
+  const set = { "gateway.attempts.$[a].status": status };
   for (const key of [
     "responseCode",
     "transactionStatus",
@@ -174,8 +186,8 @@ function attemptSet(status, f = {}) {
     "bankTranNo",
     "cardType",
   ])
-    if (f[key]) set[`vnpay.attempts.$[a].${key}`] = f[key];
-  if (f.payDate) set["vnpay.attempts.$[a].payDate"] = f.payDate;
+    if (f[key]) set[`gateway.attempts.$[a].${key}`] = f[key];
+  if (f.payDate) set["gateway.attempts.$[a].payDate"] = f.payDate;
   return set;
 }
 

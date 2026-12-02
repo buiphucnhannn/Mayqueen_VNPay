@@ -25,7 +25,7 @@ export function fromVnCompact(value) {
   const ms = Date.UTC(y, mo - 1, d, h, mi, s) - VN_OFFSET_MS;
   const date = new Date(ms);
   // chặn ngày không tồn tại (VD 20261332…) — Date.UTC tự "tràn" sang tháng sau
-  return toVnCompact(date) === value ? date : null;
+  return toVnCompact(date) === String(value) ? date : null;
 }
 
 /** Hiển thị cho người đọc: "14:30 02/12/2026" (giờ VN) */

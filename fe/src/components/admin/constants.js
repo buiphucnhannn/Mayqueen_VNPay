@@ -11,13 +11,15 @@ export const ORDER_STATUS = {
 export const PAYMENT_METHOD = {
   cod: { label: "COD", full: "Thanh toán khi nhận hàng (COD)" },
   vnpay: { label: "VNPay", full: "Thanh toán online qua VNPay" },
+  momo: { label: "MoMo", full: "Thanh toán qua ví MoMo" },
+  vietqr: { label: "VietQR", full: "Chuyển khoản VietQR (payOS, xác nhận tự động)" },
   // hình thức của phiên bản cũ — chỉ còn để hiển thị đơn cũ
   bank_transfer: { label: "Chuyển khoản (cũ)", full: "Chuyển khoản VietQR (phiên bản cũ)" },
 };
 
 /**
  * Trạng thái tiền của đơn trả trước — khớp PAYMENT_STATUSES ở be/src/models/order.model.js.
- * Do VNPay xác nhận tự động (IPN / truy vấn giao dịch), admin KHÔNG sửa tay.
+ * Do cổng thanh toán (VNPay / MoMo / VietQR) xác nhận tự động, admin KHÔNG sửa tay.
  */
 export const PAYMENT_STATUS = {
   pending: { label: "Chờ thanh toán", tone: "amber" },
@@ -27,7 +29,7 @@ export const PAYMENT_STATUS = {
   paid: { label: "Đã thanh toán", tone: "green" },
 };
 
-/** 1 lần thanh toán VNPay (vnpay.attempts[].status) */
+/** 1 lần mở cổng thanh toán (gateway.attempts[].status) */
 export const VNPAY_ATTEMPT_STATUS = {
   pending: { label: "Đang chờ", tone: "amber" },
   paid: { label: "Thành công", tone: "green" },
@@ -40,6 +42,8 @@ export const PAYMENT_FILTERS = [
   { value: "", label: "Mọi thanh toán" },
   { value: "cod", label: "COD" },
   { value: "vnpay", label: "VNPay" },
+  { value: "momo", label: "MoMo" },
+  { value: "vietqr", label: "VietQR" },
   { value: "paid", label: "Đã thanh toán" },
   { value: "bank_transfer", label: "Chuyển khoản (cũ)" },
 ];

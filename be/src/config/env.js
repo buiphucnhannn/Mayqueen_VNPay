@@ -100,6 +100,29 @@ const schema = z
       .enum(["auto", "true", "false", ""])
       .default("auto")
       .transform((v) => v || "auto"),
+
+    // ----- Cấu hình CHUNG cho mọi cổng thanh toán online (trống → dùng giá trị VNPAY_* tương ứng ở trên) -----
+    PAYMENT_RETURN_ORIGINS: csv,
+    PAYMENT_EXPIRE_MINUTES: z.coerce.number().int().min(5).max(60).optional(),
+    PAYMENT_UNPAID_CANCEL_HOURS: z.coerce.number().int().min(1).max(720).optional(),
+
+    // ----- Ví MoMo (API v2) — xem HUONG-DAN-THANH-TOAN-ONLINE.md. Trống 3 khóa → MoMo hiện "đang phát triển" -----
+    MOMO_PARTNER_CODE: z.string().trim().default(""),
+    MOMO_ACCESS_KEY: z.string().trim().default(""),
+    MOMO_SECRET_KEY: z.string().trim().default(""),
+    // trống = môi trường TEST; production: https://payment.momo.vn
+    MOMO_ENDPOINT: urlOr("https://test-payment.momo.vn"),
+    // captureWallet: mở trang QR / app MoMo · payWithMethod: trang MoMo cho chọn thêm ATM / thẻ quốc tế
+    MOMO_REQUEST_TYPE: z
+      .enum(["captureWallet", "payWithMethod", ""])
+      .default("captureWallet")
+      .transform((v) => v || "captureWallet"),
+
+    // ----- VietQR qua cổng payOS (my.payos.vn) — KHÔNG có môi trường test: chỉ chạy với key thật -----
+    PAYOS_CLIENT_ID: z.string().trim().default(""),
+    PAYOS_API_KEY: z.string().trim().default(""),
+    PAYOS_CHECKSUM_KEY: z.string().trim().default(""),
+    PAYOS_ENDPOINT: urlOr("https://api-merchant.payos.vn"),
   })
   .superRefine((e, ctx) => {
     const need = (cond, path, message) =>
@@ -110,6 +133,14 @@ const schema = z
       "VNPAY_HASH_SECRET",
       "VNPAY_TMN_CODE and VNPAY_HASH_SECRET must be set together",
     );
+    const allOrNone = (keys) =>
+      need(
+        keys.every((k) => e[k]) || keys.every((k) => !e[k]),
+        keys.at(-1),
+        `${keys.join(", ")} must be set together`,
+      );
+    allOrNone(["MOMO_PARTNER_CODE", "MOMO_ACCESS_KEY", "MOMO_SECRET_KEY"]);
+    allOrNone(["PAYOS_CLIENT_ID", "PAYOS_API_KEY", "PAYOS_CHECKSUM_KEY"]);
     if (e.NODE_ENV !== "production") return;
     need(
       e.JWT_ACCESS_SECRET.length >= 32,
@@ -129,7 +160,7 @@ const schema = z
     need(e.ADMIN_ID, "ADMIN_ID", "is required in production");
     need(e.ADMIN_PASSWORD.length >= 12, "ADMIN_PASSWORD", "must be >= 12 chars in production");
     // VNPay chỉ gọi IPN / trả khách về địa chỉ https công khai
-    for (const origin of e.VNPAY_RETURN_ORIGINS)
+    for (const origin of [...e.VNPAY_RETURN_ORIGINS, ...e.PAYMENT_RETURN_ORIGINS])
       need(/^https:\/\//.test(origin), "VNPAY_RETURN_ORIGINS", `must be https: ${origin}`);
   });
 
@@ -179,19 +210,41 @@ export const env = Object.freeze({
     sandbox: /sandbox|vnpaytest/.test(e.VNPAY_PAYMENT_URL),
     returnOrigins: [
       ...new Set(
-        (e.VNPAY_RETURN_ORIGINS.length ? e.VNPAY_RETURN_ORIGINS : [e.PUBLIC_SITE_URL])
+        (e.PAYMENT_RETURN_ORIGINS.length
+          ? e.PAYMENT_RETURN_ORIGINS
+          : e.VNPAY_RETURN_ORIGINS.length
+            ? e.VNPAY_RETURN_ORIGINS
+            : [e.PUBLIC_SITE_URL]
+        )
           .map((u) => (u || "").replace(/\/+$/, ""))
           .filter(Boolean),
       ),
     ],
-    expireMinutes: e.VNPAY_EXPIRE_MINUTES,
-    unpaidCancelHours: e.VNPAY_UNPAID_CANCEL_HOURS,
+    expireMinutes: e.PAYMENT_EXPIRE_MINUTES ?? e.VNPAY_EXPIRE_MINUTES,
+    unpaidCancelHours: e.PAYMENT_UNPAID_CANCEL_HOURS ?? e.VNPAY_UNPAID_CANCEL_HOURS,
     serverIp: e.VNPAY_SERVER_IP,
     qrOnly:
       e.VNPAY_QR_ONLY === "auto"
         ? !/sandbox|vnpaytest/.test(e.VNPAY_PAYMENT_URL)
         : e.VNPAY_QR_ONLY === "true",
     enabled: Boolean(e.VNPAY_TMN_CODE && e.VNPAY_HASH_SECRET),
+  },
+  momo: {
+    partnerCode: e.MOMO_PARTNER_CODE,
+    accessKey: e.MOMO_ACCESS_KEY,
+    secretKey: e.MOMO_SECRET_KEY,
+    endpoint: e.MOMO_ENDPOINT.replace(/[/]+$/, ""),
+    requestType: e.MOMO_REQUEST_TYPE,
+    sandbox: /test-payment/.test(e.MOMO_ENDPOINT),
+    enabled: Boolean(e.MOMO_PARTNER_CODE && e.MOMO_ACCESS_KEY && e.MOMO_SECRET_KEY),
+  },
+  payos: {
+    clientId: e.PAYOS_CLIENT_ID,
+    apiKey: e.PAYOS_API_KEY,
+    checksumKey: e.PAYOS_CHECKSUM_KEY,
+    endpoint: e.PAYOS_ENDPOINT.replace(/[/]+$/, ""),
+    sandbox: false, // payOS không có môi trường test
+    enabled: Boolean(e.PAYOS_CLIENT_ID && e.PAYOS_API_KEY && e.PAYOS_CHECKSUM_KEY),
   },
   mail: {
     resendKey: e.RESEND_API_KEY,

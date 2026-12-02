@@ -116,7 +116,7 @@ const SITE_ROUTES = [
   /^\/$/,
   /^\/(san-pham|song-dep|thanh-toan|tra-cuu-don-hang)$/,
   /^\/(san-pham|song-dep|chinh-sach)\/[^/]+$/,
-  /^\/thanh-toan\/vnpay$/, // VNPay trả khách về (Return URL)
+  /^\/thanh-toan\/(vnpay|momo|vietqr)$/, // cổng thanh toán trả khách về (trang kết quả)
 ];
 
 /**

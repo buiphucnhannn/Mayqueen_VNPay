@@ -1,37 +1,58 @@
 import { audit } from "../config/logger.js";
+import { gatewayStatus } from "../services/gateways/index.js";
 import { handleIpn, handleReturn, retryPayment } from "../services/payment.service.js";
 import { ok } from "../utils/response.js";
 
-/** Tên miền website khách đang dùng (để VNPay trả khách về đúng tên miền) */
+/** Tên miền website khách đang dùng (để cổng thanh toán trả khách về đúng tên miền) */
 export const requestOrigin = (req) =>
   req.get("origin") ||
   (req.get("x-forwarded-host") &&
     `${(req.get("x-forwarded-proto") || "https").split(",")[0].trim()}://${req.get("x-forwarded-host").split(",")[0].trim()}`) ||
   "";
 
+/** Mã giao dịch trong IPN của từng cổng (chỉ để ghi log đối soát) */
+const ipnRef = (method, req) =>
+  String(
+    method === "vnpay"
+      ? (req.query.vnp_TxnRef ?? "")
+      : method === "momo"
+        ? (req.body?.orderId ?? "")
+        : (req.body?.data?.orderCode ?? ""),
+  );
+
 export const paymentController = {
+  /** Trang thanh toán hỏi cổng nào đang mở (đã điền key) → cổng chưa mở hiện "đang phát triển" */
+  methods(_req, res) {
+    res.set("Cache-Control", "no-store");
+    ok(res, gatewayStatus());
+  },
+
   /**
-   * IPN: VNPay gọi máy chủ → máy chủ (GET). Trả THẲNG {RspCode, Message} (không bọc {success,data}) + HTTP 200.
-   * Không bao giờ ném lỗi ra ngoài: lỗi nội bộ → RspCode 99 để VNPay gọi lại sau.
+   * IPN / webhook: cổng gọi máy chủ → máy chủ. VNPay: GET query · MoMo, payOS: POST JSON.
+   * Trả ĐÚNG định dạng cổng yêu cầu (không bọc {success,data}); không bao giờ ném lỗi ra ngoài.
    */
   async ipn(req, res) {
-    const result = await handleIpn(req.query);
+    const { method } = req.params;
+    const input = req.method === "GET" ? req.query : req.body;
+    const r = await handleIpn(method, input);
     audit(
       req,
-      "payment.vnpay_ipn",
-      { txnRef: String(req.query.vnp_TxnRef ?? ""), rsp: result.RspCode },
-      result.RspCode === "00" || result.RspCode === "02" ? "info" : "warn",
+      `payment.${method}_ipn`,
+      { txnRef: ipnRef(method, req), status: r.status, rsp: r.body?.RspCode },
+      r.status < 300 ? "info" : "warn",
     );
-    res.set("Cache-Control", "no-store").status(200).json(result);
+    res.set("Cache-Control", "no-store").status(r.status);
+    if (r.body === null || r.status === 204) res.end();
+    else res.json(r.body);
   },
 
-  /** Trang kết quả gửi nguyên query VNPay trả về → kiểm chữ ký + chốt kết quả */
+  /** Trang kết quả gửi nguyên query cổng trả về → kiểm chữ ký / hỏi cổng + chốt kết quả */
   async return(req, res) {
     res.set("Cache-Control", "no-store");
-    ok(res, await handleReturn(req.query));
+    ok(res, await handleReturn(req.params.method, req.query));
   },
 
-  /** "Thanh toán lại qua VNPay" → link VNPay mới (hoặc báo đơn đã được thanh toán) */
+  /** "Thanh toán lại" → link mới của cổng (hoặc báo đã được thanh toán) */
   async retry(req, res) {
     const { orderId, phone, token, lang } = req.validated.body;
     res.set("Cache-Control", "no-store");

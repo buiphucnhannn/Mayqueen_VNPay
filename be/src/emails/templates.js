@@ -41,6 +41,9 @@ export const esc = (s) =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 
+/** Tên cổng thanh toán online hiển thị trong email */
+const GATEWAY_LABEL = { vnpay: "VNPay", momo: "MoMo", vietqr: "VietQR" };
+
 const vnd = (n) => `${Number(n || 0).toLocaleString("vi-VN")}₫`;
 const when = (d) =>
   new Date(d ?? Date.now()).toLocaleString("vi-VN", {
@@ -145,9 +148,13 @@ export function orderEmail(order, { siteUrl = "", units = {} } = {}) {
         <tr><td style="height:10px;line-height:10px;font-size:0;">&nbsp;</td></tr>
       </table>`
     : "";
-  const vnpay = order.paymentMethod === "vnpay";
-  const paidAttempt = vnpay ? order.vnpay?.attempts?.find((a) => a.status === "paid") : null;
-  const payLabel = vnpay ? "Đã thanh toán qua VNPay" : "Thanh toán khi nhận hàng (COD)";
+  // Thanh toán online (VNPay / MoMo / VietQR): đơn chỉ được tạo khi ĐÃ trả tiền
+  const gateway = GATEWAY_LABEL[order.paymentMethod];
+  const online = Boolean(gateway);
+  const paidAttempt = online
+    ? (order.gateway ?? order.vnpay)?.attempts?.find((a) => a.status === "paid")
+    : null;
+  const payLabel = online ? `Đã thanh toán qua ${gateway}` : "Thanh toán khi nhận hàng (COD)";
   const adminLink = siteUrl ? `${siteUrl}/admin/don-hang?q=${encodeURIComponent(order.code)}` : "";
   const items = order.lines
     .map(
@@ -187,12 +194,12 @@ export function orderEmail(order, { siteUrl = "", units = {} } = {}) {
       ${order.lang === "en" ? row("Ngôn ngữ", EN_PILL) : ""}
       ${row(
         "Thanh toán",
-        vnpay
-          ? pill("ĐÃ THANH TOÁN — VNPay", C.forest, C.sage50)
+        online
+          ? pill(`ĐÃ THANH TOÁN — ${gateway}`, C.forest, C.sage50)
           : pill("COD — thu khi giao", C.forest, C.sage50),
       )}
-      ${paidAttempt?.transactionNo ? row("Mã GD VNPay", `<strong style="${NUM}font-weight:700;letter-spacing:1px;">${esc(paidAttempt.transactionNo)}</strong>${paidAttempt.bankCode ? ` · ${esc(paidAttempt.bankCode)}` : ""}`) : ""}
-      ${vnpay && order.paidAt ? row("Thanh toán lúc", esc(when(order.paidAt))) : ""}
+      ${paidAttempt?.transactionNo ? row(`Mã GD ${gateway}`, `<strong style="${NUM}font-weight:700;letter-spacing:1px;">${esc(paidAttempt.transactionNo)}</strong>${paidAttempt.bankCode ? ` · ${esc(paidAttempt.bankCode)}` : ""}`) : ""}
+      ${online && order.paidAt ? row("Thanh toán lúc", esc(when(order.paidAt))) : ""}
     </table>
     ${order.adminNote ? `${sectionTitle("Lưu ý")}${noteBox(order.adminNote)}` : ""}
     ${c.note ? `${sectionTitle("Ghi chú của khách")}${noteBox(c.note)}` : ""}
@@ -210,16 +217,16 @@ export function orderEmail(order, { siteUrl = "", units = {} } = {}) {
 
     ${adminLink ? button(adminLink, "Mở đơn trong trang quản trị") : ""}
     <p style="margin:14px auto 0;max-width:460px;text-align:center;font-family:${SANS};font-size:12.5px;line-height:1.6;color:${C.muted};">${
-      vnpay
-        ? `VNPay đã xác nhận khách thanh toán đủ ${vnd(order.total)} — không cần đối soát tay.<br>Gọi xác nhận giao hàng với khách trong giờ&nbsp;làm&nbsp;việc.`
+      online
+        ? `${gateway} đã xác nhận khách thanh toán đủ ${vnd(order.total)} — không cần đối soát tay.<br>Gọi xác nhận giao hàng với khách trong giờ&nbsp;làm&nbsp;việc.`
         : "Gọi xác nhận với khách trong giờ&nbsp;làm&nbsp;việc,<br>sau đó chuyển trạng thái đơn trong trang quản&nbsp;trị."
     }</p>`;
 
   const text = [
     `ĐƠN HÀNG MỚI ${order.code} — ${vnd(order.total)}`,
     `Đặt lúc: ${when(order.createdAt)} · ${payLabel}`,
-    vnpay
-      ? `VNPay: ĐÃ THANH TOÁN ${vnd(order.total)}${paidAttempt?.transactionNo ? ` (mã GD ${paidAttempt.transactionNo})` : ""}${order.paidAt ? ` lúc ${when(order.paidAt)}` : ""}.`
+    online
+      ? `${gateway}: ĐÃ THANH TOÁN ${vnd(order.total)}${paidAttempt?.transactionNo ? ` (mã GD ${paidAttempt.transactionNo})` : ""}${order.paidAt ? ` lúc ${when(order.paidAt)}` : ""}.`
       : null,
     "",
     `Khách hàng: ${c.name}`,
@@ -251,7 +258,7 @@ export function orderEmail(order, { siteUrl = "", units = {} } = {}) {
     .join("\n");
 
   return {
-    subject: `[Mayqueen] Đơn hàng mới ${order.code} – ${vnd(order.total)}${vnpay ? " (đã thanh toán VNPay)" : ""} – ${c.name}`,
+    subject: `[Mayqueen] Đơn hàng mới ${order.code} – ${vnd(order.total)}${online ? ` (đã thanh toán ${gateway})` : ""} – ${c.name}`,
     html: layout({
       siteUrl,
       preheader: `${c.name} · ${prettyPhone(c.phone)} · ${vnd(order.total)}`,
@@ -276,7 +283,7 @@ export function paymentAlertEmail(order, message, { siteUrl = "" } = {}) {
       ${row("Tổng đơn", `<strong style="${NUM}">${vnd(order.total)}</strong>`)}
     </table>
     ${adminLink ? button(adminLink, "Mở đơn trong trang quản trị") : ""}
-    <p style="margin:14px auto 0;max-width:460px;text-align:center;font-family:${SANS};font-size:12.5px;line-height:1.6;color:${C.muted};">Hoàn tiền thực hiện trên trang quản trị merchant của VNPay (theo mã giao dịch trong lịch sử thanh toán của đơn).</p>`;
+    <p style="margin:14px auto 0;max-width:460px;text-align:center;font-family:${SANS};font-size:12.5px;line-height:1.6;color:${C.muted};">Hoàn tiền thực hiện trên trang quản trị merchant của cổng thanh toán (VNPay / MoMo / payOS) theo mã giao dịch trong lịch sử thanh toán của đơn.</p>`;
   return {
     subject: `[Mayqueen] CẦN XỬ LÝ thanh toán đơn ${order.code} – ${c.name}`,
     html: layout({ siteUrl, preheader: message, eyebrow: "Thanh toán", body }),
@@ -289,6 +296,39 @@ export function paymentAlertEmail(order, message, { siteUrl = "" } = {}) {
     ]
       .filter((x) => x !== null)
       .join("\n"),
+  };
+}
+
+/** Email "Cổng thanh toán tạm gián đoạn" — khách vẫn đặt được bằng hình thức khác, admin cần kiểm tra cổng */
+export function gatewayAlertEmail(gateway, reason, { rejected, minutes, siteUrl = "" } = {}) {
+  const hints =
+    gateway.id === "vietqr"
+      ? "Kiểm tra gói giao dịch còn lượt không (my.payos.vn → Gói dịch vụ), kênh thanh toán còn hoạt động và 3 key PAYOS_* đúng."
+      : gateway.id === "momo"
+        ? "Kiểm tra hạn mức / trạng thái tài khoản trên business.momo.vn và 3 key MOMO_* đúng môi trường (test / thật)."
+        : "Kiểm tra trạng thái tài khoản merchant VNPay và các key VNPAY_*.";
+  const what = rejected
+    ? `Cổng ${gateway.label} TỪ CHỐI tạo giao dịch (thường do hết hạn mức gói, key sai hoặc tài khoản bị khóa).`
+    : `Không kết nối được cổng ${gateway.label} (mạng hoặc cổng đang lỗi).`;
+  const message = `${what} Trang thanh toán đang hiện "Tạm gián đoạn" và mời khách chọn hình thức khác; hệ thống tự thử lại sau ${minutes} phút.`;
+  const body = `
+    ${h1(`Cổng ${esc(gateway.label)} tạm gián đoạn`)}
+    ${noteBox(message)}
+    ${sectionTitle("Chi tiết lỗi")}
+    <p style="margin:0 0 10px;font-family:${SANS};font-size:13px;line-height:1.6;color:${C.muted};word-break:break-word;">${esc(reason)}</p>
+    ${sectionTitle("Cần làm")}
+    <p style="margin:0;font-family:${SANS};font-size:14px;line-height:1.6;">${esc(hints)}</p>
+    ${siteUrl ? button(siteUrl, "Mở website") : ""}`;
+  return {
+    subject: `[Mayqueen] Cổng thanh toán ${gateway.label} đang tạm gián đoạn`,
+    html: layout({ siteUrl, preheader: message, eyebrow: "Thanh toán", body }),
+    text: [
+      `CỔNG ${gateway.label.toUpperCase()} TẠM GIÁN ĐOẠN`,
+      message,
+      "",
+      `Lỗi: ${reason}`,
+      `Cần làm: ${hints}`,
+    ].join("\n"),
   };
 }
 
