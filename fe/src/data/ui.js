@@ -248,16 +248,6 @@ export const ui = {
       expired: t("Hết hạn thanh toán", "Payment expired"),
       unpaid: t("Chưa thanh toán", "Not paid"),
     },
-    retryPay: t("Thanh toán lại qua VNPay", "Pay again with VNPay"),
-    retryHint: t(
-      "Đơn chưa được thanh toán. Bạn có thể thanh toán lại — đơn chưa thanh toán sẽ tự hủy sau 24 giờ.",
-      "This order hasn't been paid yet. You can pay again — unpaid orders are cancelled automatically after 24 hours.",
-    ),
-    redirecting: t("Đang chuyển sang VNPay…", "Redirecting to VNPay…"),
-    retryError: t(
-      "Chưa mở được cổng thanh toán, vui lòng thử lại hoặc gọi hotline.",
-      "Couldn't open the payment page — please try again or call us.",
-    ),
     help: t("Cần hỗ trợ về đơn hàng?", "Need help with your order?"),
     helpText: t(
       `Gọi hotline / Zalo — chuyên viên Mayqueen hỗ trợ ${siteConfig.hours.vi}.`,

@@ -297,7 +297,7 @@ export default function CheckoutForm({ labels }) {
   };
   // Khách bấm "Quay lại" từ trang VNPay: trình duyệt khôi phục NGUYÊN trang cũ từ bộ nhớ (bfcache) — nút còn kẹt
   // "Đang chuyển sang VNPay…" → mở khóa lại. Giỏ hàng + thông tin vẫn còn nguyên, bấm thanh toán là tiếp tục đúng
-  // đơn cũ (không tạo đơn mới).
+  // phiên thanh toán cũ (không tạo phiên mới).
   useEffect(() => {
     const onShow = (e) => {
       if (!e.persisted) return;
@@ -328,9 +328,9 @@ export default function CheckoutForm({ labels }) {
     const items = lines.map(({ slug, optionId, qty }) => ({ slug, optionId, qty }));
     const phone = values.phone.trim();
     const customer = { ...values, name: cleanName(values.name), phone };
-    // Mã chống trùng đơn: giữ nguyên khi khách bấm lại với giỏ + thông tin + hình thức thanh toán Y HỆT (lỗi mạng,
-    // hoặc quay về từ VNPay rồi bấm thanh toán tiếp) → backend trả CHÍNH đơn đã tạo, không tạo đơn thứ 2.
-    // Có thay đổi = đơn khác → mã mới, kèm mã đơn VNPay dở dang cũ để backend hủy đơn đó.
+    // Mã chống trùng: giữ nguyên khi khách bấm lại với giỏ + thông tin + hình thức thanh toán Y HỆT (lỗi mạng, hoặc
+    // quay về từ VNPay rồi bấm thanh toán tiếp) → backend trả CHÍNH phiên / đơn đã tạo, không tạo thêm.
+    // Có thay đổi → mã mới, kèm mã phiên VNPay dở dang cũ để backend bỏ phiên đó.
     const sig = JSON.stringify({ items, paymentMethod, customer });
     const pending = pendingCheckout();
     if (attempt.current?.sig !== sig)
@@ -362,8 +362,8 @@ export default function CheckoutForm({ labels }) {
       // giữ SĐT để link "Tra cứu đơn hàng" điền sẵn cả mã đơn lẫn SĐT (khách không phải gõ lại)
       placed = { ...res.data, phone };
 
-      // VNPay chưa trả tiền → GIỮ NGUYÊN giỏ hàng + form (khách hủy / quay lại vẫn thanh toán tiếp được), nhớ đơn
-      // dở dang của tab này rồi chuyển sang VNPay. Giỏ chỉ được dọn khi VNPay xác nhận đã trả tiền.
+      // VNPay chưa trả tiền (mới có phiên thanh toán, CHƯA có đơn) → GIỮ NGUYÊN giỏ hàng + form (khách hủy / quay lại
+      // vẫn thanh toán tiếp được), nhớ phiên của tab này rồi chuyển sang VNPay. Giỏ chỉ dọn khi đã trả tiền.
       // (Dọn giỏ ở đây = form biến thành "Giỏ hàng trống", trang co lại → giật xuống footer trước khi chuyển trang.)
       if (placed.paymentMethod === PAY_VNPAY && placed.paymentStatus !== "paid") {
         rememberPendingCheckout({ orderId: placed.orderId, phone, sig, key: attempt.current.key });
@@ -371,7 +371,7 @@ export default function CheckoutForm({ labels }) {
         placed = { ...placed, paymentStatus: "paid" };
       }
 
-      // Đơn xong hẳn (COD đã đặt / VNPay đã trả) → dọn giỏ, quên đơn dở dang + mã chống trùng
+      // Đã có đơn (COD vừa đặt / VNPay đã trả) → dọn giỏ, quên phiên dở dang + mã chống trùng
       forgetPendingCheckout();
       attempt.current = null;
       setAccepted(null);
