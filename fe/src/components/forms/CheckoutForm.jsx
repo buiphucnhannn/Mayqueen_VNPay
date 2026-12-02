@@ -194,12 +194,18 @@ export default function CheckoutForm({ labels }) {
     }
     // đợi khung VNPay vẽ xong rồi mới đo vị trí
     requestAnimationFrame(() => {
-      const card = summaryRef.current?.getBoundingClientRect();
+      const form = summaryRef.current?.closest("form")?.getBoundingClientRect();
       const box = vnpayBoxRef.current?.getBoundingClientRect();
-      if (!card || !box) return;
-      const fitBottom = card.bottom - window.innerHeight + 24; // đáy khung chạm đáy màn hình (chừa 24px)
-      const keepBoxVisible = box.top - 110; // không kéo quá làm khung VNPay chui dưới thanh menu
-      const delta = Math.min(fitBottom, keepBoxVisible);
+      const aside = summaryRef.current?.closest("aside");
+      if (!form || !box || !aside) return;
+      // Đích: ĐÁY FORM (2 cột cao bằng nhau) chạm đáy màn hình, chừa 24px → thấy trọn khung VNPay, ô đồng ý, nút
+      // thanh toán + dòng nhắc; 2 cột kết thúc ngang nhau.
+      // Máy tính: cột "Đơn hàng của bạn" DÍNH (sticky) — không trôi theo trang nên không đo theo đáy khung đó được;
+      // nó chỉ nhả ra đúng lúc đáy form tới → đo theo đáy form.
+      const fitBottom = form.bottom - window.innerHeight + 24;
+      // Điện thoại (cột xếp dọc, không dính): không kéo quá làm khung VNPay chui dưới thanh menu
+      const sticky = getComputedStyle(aside).position === "sticky";
+      const delta = sticky ? fitBottom : Math.min(fitBottom, box.top - 110);
       if (delta < 24) return; // đã thấy đủ → không cuộn (tránh giật)
       scrollBefore.current = window.scrollY;
       to(window.scrollY + delta);
