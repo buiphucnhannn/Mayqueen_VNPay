@@ -21,9 +21,18 @@ export default function PageTransition() {
   const pathname = usePathname();
 
   const softNav = useRef(false);
+  // đường dẫn lúc tải trang + đã từng chuyển trang trong website chưa (so đường dẫn thay vì cờ "lần đầu": chế độ dev
+  // của React chạy effect 2 lần khi mở trang)
+  const initialPath = useRef(pathname);
+  const navigated = useRef(false);
 
   // Trang mới: hiệu ứng vào (bỏ qua khi vừa chuyển mềm — chỉ 1 phần trang đổi, phần đó tự có hiệu ứng riêng)
   useEffect(() => {
+    // Lần TẢI TRANG ĐẦU (vào từ VNPay / Google / F5…): trình duyệt đã vẽ sẵn nội dung từ HTML máy chủ → KHÔNG chạy
+    // hiệu ứng vào (nó bắt đầu từ độ mờ 0 → nội dung đang hiện bỗng biến mất rồi hiện lại = "chớp trắng", lộ rõ ở
+    // trang không có màn chào như trang kết quả VNPay). Hiệu ứng chỉ dành cho chuyển trang bên trong website.
+    if (!navigated.current && pathname === initialPath.current) return;
+    navigated.current = true;
     if (softNav.current) {
       softNav.current = false;
       return;
