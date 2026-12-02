@@ -99,7 +99,9 @@ export function buildPaymentUrl({ txnRef, amount, orderInfo, ipAddr, locale, ret
     vnp_IpAddr: normalizeIp(ipAddr),
     vnp_CreateDate: toVnCompact(created),
     vnp_ExpireDate: toVnCompact(expireAt),
-    // không gửi vnp_BankCode → khách tự chọn QR / thẻ ATM nội địa / thẻ quốc tế trên trang VNPay
+    // VNPAYQR → mở thẳng màn quét mã QR (VNPay cho phép chính thức qua tham số này). Không gửi → khách tự chọn
+    // QR / thẻ ATM nội địa / thẻ quốc tế trên trang VNPay (VNPAY_QR_ONLY=false).
+    ...(env.vnpay.qrOnly && { vnp_BankCode: "VNPAYQR" }),
   };
   const query = signData(params);
   return {

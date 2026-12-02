@@ -123,8 +123,8 @@ export const ui = {
     codNote: t("Kiểm tra hàng rồi mới thanh toán", "Inspect your order, then pay"),
     vnpay: t("Thanh toán online qua VNPay", "Pay online with VNPay"),
     vnpayNote: t(
-      "Quét QR ngân hàng hoặc dùng thẻ ATM, Visa, Mastercard",
-      "Scan a banking QR or pay by ATM, Visa or Mastercard",
+      "Quét mã QR bằng app ngân hàng hoặc ví điện tử",
+      "Scan the QR code with your banking or e-wallet app",
     ),
     freeShipBadge: t("Freeship", "Free shipping"),
     prepayTip: t(

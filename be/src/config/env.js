@@ -93,6 +93,13 @@ const schema = z
     VNPAY_UNPAID_CANCEL_HOURS: z.coerce.number().int().min(1).max(720).default(24),
     // IP máy chủ gửi kèm API truy vấn giao dịch (querydr). Chỉ để VNPay ghi log, để mặc định cũng được.
     VNPAY_SERVER_IP: z.string().trim().default("127.0.0.1"),
+    // Mở THẲNG màn quét mã QR (vnp_BankCode=VNPAYQR), bỏ màn chọn phương thức của VNPay:
+    //  auto (mặc định): bật ở cổng thật, TẮT ở sandbox — sandbox từ chối VNPAYQR (lỗi 76 "Ngân hàng thanh toán không
+    //  được hỗ trợ") nên phải đi qua màn chọn mới thanh toán thử được · true: luôn bật · false: luôn tắt
+    VNPAY_QR_ONLY: z
+      .enum(["auto", "true", "false", ""])
+      .default("auto")
+      .transform((v) => v || "auto"),
   })
   .superRefine((e, ctx) => {
     const need = (cond, path, message) =>
@@ -180,6 +187,10 @@ export const env = Object.freeze({
     expireMinutes: e.VNPAY_EXPIRE_MINUTES,
     unpaidCancelHours: e.VNPAY_UNPAID_CANCEL_HOURS,
     serverIp: e.VNPAY_SERVER_IP,
+    qrOnly:
+      e.VNPAY_QR_ONLY === "auto"
+        ? !/sandbox|vnpaytest/.test(e.VNPAY_PAYMENT_URL)
+        : e.VNPAY_QR_ONLY === "true",
     enabled: Boolean(e.VNPAY_TMN_CODE && e.VNPAY_HASH_SECRET),
   },
   mail: {

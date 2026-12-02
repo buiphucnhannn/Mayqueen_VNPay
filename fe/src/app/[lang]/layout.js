@@ -123,7 +123,7 @@ export default async function RootLayout({ children, params }) {
       return { priceRange: `${f(Math.min(...prices))} – ${f(Math.max(...prices))}` };
     })(),
     currenciesAccepted: "VND",
-    paymentAccepted: "Cash on delivery, VNPay (QR, ATM card, Visa, Mastercard, JCB)",
+    paymentAccepted: "Cash on delivery, VNPay QR",
     // giờ hỗ trợ (config/site.js → openingHours, cùng nguồn với dòng "Giờ làm việc" ở chân trang) → Google Maps /
     // khung doanh nghiệp
     openingHoursSpecification: {

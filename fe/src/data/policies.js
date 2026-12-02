@@ -381,8 +381,8 @@ export const policies = [
           {
             label: t("Hình thức hỗ trợ", "Supported methods"),
             text: t(
-              "Quét mã VNPAY-QR bằng ứng dụng ngân hàng / ví điện tử, thẻ ATM nội địa có Internet Banking, thẻ quốc tế Visa / Mastercard / JCB.",
-              "Scan the VNPAY-QR code with your banking / e-wallet app, domestic ATM cards with Internet Banking, or Visa / Mastercard / JCB cards.",
+              "Quét mã VNPAY-QR bằng ứng dụng của hầu hết ngân hàng và ví điện tử tại Việt Nam.",
+              "Scan the VNPAY-QR code with the app of most Vietnamese banks and e-wallets.",
             ),
           },
           {

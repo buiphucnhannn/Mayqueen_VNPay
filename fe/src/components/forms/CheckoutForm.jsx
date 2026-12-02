@@ -51,7 +51,7 @@ const MESSAGES = {
     stepsTitle: "Thanh toán chỉ với 3 bước",
     steps: [
       "Bấm nút “Thanh toán qua VNPay”.",
-      "Quét mã QR bằng app ngân hàng, hoặc nhập thông tin thẻ.",
+      "Mở app ngân hàng hoặc ví điện tử, quét mã QR trên trang VNPay.",
       "Thanh toán xong, website tự đưa bạn quay lại để xem kết quả đơn hàng.",
     ],
     stepsNote: "Trả tiền xong là đơn được xác nhận ngay, lại còn miễn phí giao hàng.",
@@ -65,7 +65,7 @@ const MESSAGES = {
     codFreeFrom: "Đơn từ {amount} được miễn phí giao hàng.",
     vnpayBoxTitle: "Thanh toán an toàn qua VNPay",
     vnpayBoxText:
-      "Bạn sẽ được chuyển sang trang VNPay để trả tiền. Thông tin thẻ do VNPay bảo mật, Mayqueen không lưu lại.",
+      "Bạn sẽ được chuyển sang trang VNPay để quét mã QR. Giao dịch do VNPay xử lý và bảo mật, Mayqueen không lưu thông tin tài khoản của bạn.",
     vnpayHint: "Bạn có 15 phút để hoàn tất thanh toán.",
     network:
       "Mạng chậm hoặc mất kết nối nên chưa nhận được xác nhận. Vui lòng bấm “{button}” lại — hệ thống không tạo trùng đơn — hoặc gọi hotline {phone}.",
@@ -88,7 +88,7 @@ const MESSAGES = {
     stepsTitle: "Pay in just 3 steps",
     steps: [
       "Press “Pay with VNPay”.",
-      "Scan the QR code in your banking app, or enter your card details.",
+      "Open your banking or e-wallet app and scan the QR code on VNPay.",
       "Once paid, you'll be brought straight back here to see your order status.",
     ],
     stepsNote: "Your order is confirmed as soon as you pay — and shipping is free.",
@@ -102,7 +102,7 @@ const MESSAGES = {
     codFreeFrom: "Orders from {amount} ship free.",
     vnpayBoxTitle: "Pay securely with VNPay",
     vnpayBoxText:
-      "You'll be taken to VNPay to pay. Your card details are protected by VNPay — Mayqueen never stores them.",
+      "You'll be taken to VNPay to scan the QR code. VNPay processes and secures the payment — Mayqueen never stores your account details.",
     vnpayHint: "You have 15 minutes to complete your payment.",
     network:
       "Your connection is slow or offline, so we couldn't confirm your order. Please press “{button}” again — you won't be charged twice — or call {phone}.",
