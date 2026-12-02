@@ -384,8 +384,8 @@ export const policies = [
           {
             label: t("Hình thức hỗ trợ", "Supported methods"),
             text: t(
-              "**VNPay**: quét mã VNPAY-QR bằng app của hầu hết ngân hàng và ví điện tử tại Việt Nam. **Ví MoMo**: quét mã QR hoặc xác nhận ngay trên app MoMo. **VietQR**: quét mã bằng app ngân hàng bất kỳ — số tiền và nội dung chuyển khoản đã điền sẵn, đơn được xác nhận tự động khi tiền về. Một số hình thức có thể tạm thời chưa mở, website sẽ hiển thị rõ khi quý khách chọn.",
-              "**VNPay**: scan the VNPAY-QR code with most Vietnamese banking and e-wallet apps. **MoMo**: scan the QR code or confirm right in the MoMo app. **VietQR**: scan with any banking app — amount and note are pre-filled, and your order is confirmed automatically once the money arrives. Some methods may be temporarily unavailable; the website will tell you when you select them.",
+              "**VNPay**: quét mã VNPAY-QR bằng app của hầu hết ngân hàng và ví điện tử tại Việt Nam. **Ví MoMo**: quét mã QR hoặc xác nhận ngay trên app MoMo. **VietQR**: quét mã bằng app ngân hàng bất kỳ — số tiền và nội dung chuyển khoản đã điền sẵn, thanh toán được ghi nhận tự động khi tiền về. Một số hình thức có thể tạm thời chưa mở, website sẽ hiển thị rõ khi quý khách chọn.",
+              "**VNPay**: scan the VNPAY-QR code with most Vietnamese banking and e-wallet apps. **MoMo**: scan the QR code or confirm right in the MoMo app. **VietQR**: scan with any banking app — amount and note are pre-filled, and your payment is recorded automatically once the money arrives. Some methods may be temporarily unavailable; the website will tell you when you select them.",
             ),
           },
           {

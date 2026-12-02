@@ -50,17 +50,17 @@ export const GATEWAY_TEXT = {
     vietqr: {
       name: "VietQR",
       title: "Chuyển khoản qua VietQR",
-      note: "Quét mã bằng app ngân hàng bất kỳ, đơn được xác nhận tự động",
+      note: "Quét mã bằng app ngân hàng bất kỳ, thanh toán được ghi nhận tự động",
       pay: "Thanh toán bằng VietQR",
       redirecting: "Đang mở mã VietQR…",
       steps: [
         "Bấm nút “Thanh toán bằng VietQR”.",
         "Mở app ngân hàng bất kỳ, quét mã VietQR — số tiền và nội dung đã điền sẵn.",
-        "Chuyển khoản xong, hệ thống tự xác nhận và đưa bạn quay lại xem kết quả.",
+        "Chuyển khoản xong, hệ thống tự ghi nhận thanh toán và đưa bạn quay lại xem kết quả.",
       ],
-      boxTitle: "Chuyển khoản VietQR — xác nhận tự động",
+      boxTitle: "Chuyển khoản VietQR — ghi nhận tự động",
       boxText:
-        "Bạn sẽ thấy mã VietQR để quét bằng app ngân hàng. Tiền chuyển thẳng vào tài khoản của Mayqueen và đơn được xác nhận ngay khi tiền về, không cần chờ kiểm tra thủ công.",
+        "Bạn sẽ thấy mã VietQR để quét bằng app ngân hàng. Tiền chuyển thẳng vào tài khoản của Mayqueen và thanh toán được ghi nhận ngay khi tiền về, không cần chờ kiểm tra thủ công.",
       hint: "Bạn có 15 phút để hoàn tất chuyển khoản.",
       paidBadge: "Đã thanh toán bằng VietQR",
     },
@@ -103,17 +103,17 @@ export const GATEWAY_TEXT = {
     vietqr: {
       name: "VietQR",
       title: "Bank transfer via VietQR",
-      note: "Scan with any banking app — your order is confirmed automatically",
+      note: "Scan with any banking app — your payment is recorded automatically",
       pay: "Pay with VietQR",
       redirecting: "Opening the VietQR code…",
       steps: [
         "Press “Pay with VietQR”.",
         "Open any banking app and scan the VietQR code — amount and note are pre-filled.",
-        "Once transferred, it's confirmed automatically and you're brought back here.",
+        "Once transferred, your payment is recorded automatically and you're brought back here.",
       ],
-      boxTitle: "VietQR transfer — confirmed automatically",
+      boxTitle: "VietQR transfer — recorded automatically",
       boxText:
-        "You'll see a VietQR code to scan in your banking app. The money goes straight to Mayqueen's account and your order is confirmed the moment it arrives — no manual checks.",
+        "You'll see a VietQR code to scan in your banking app. The money goes straight to Mayqueen's account and your payment is recorded the moment it arrives — no manual checks.",
       hint: "You have 15 minutes to complete the transfer.",
       paidBadge: "Paid with VietQR",
     },

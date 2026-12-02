@@ -50,7 +50,8 @@ const LAST_ORDER = "mq_last_order"; // sessionStorage: đơn vừa đặt (hiệ
 const MESSAGES = {
   vi: {
     stepsTitle: "Thanh toán chỉ với 3 bước",
-    stepsNote: "Trả tiền xong là đơn được xác nhận ngay, lại còn miễn phí giao hàng.",
+    stepsNote:
+      "Thanh toán được ghi nhận ngay, đơn được miễn phí giao hàng — chuyên viên sẽ gọi xác nhận trước khi giao.",
     codTitle: "Nhận hàng rồi mới trả tiền",
     codSteps: [
       "Bấm nút “Xác nhận đặt hàng”.",
@@ -77,7 +78,8 @@ const MESSAGES = {
   },
   en: {
     stepsTitle: "Pay in just 3 steps",
-    stepsNote: "Your order is confirmed as soon as you pay — and shipping is free.",
+    stepsNote:
+      "Your payment is recorded instantly and shipping is free — we'll call to confirm before delivery.",
     codTitle: "Receive first, pay later",
     codSteps: [
       "Press “Place order”.",
