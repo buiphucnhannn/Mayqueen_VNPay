@@ -8,7 +8,7 @@ Website bán hàng D2C Mayqueen Slim · Yodetox Extra — gồm 2 phần độc 
 | [`be/`](be)     | Express 5 · MongoDB Atlas · Cloudinary         | `4000`   | [be/README.md](be/README.md) |
 | [`docs/`](docs) | Yêu cầu dự án, hồ sơ chứng nhận (không commit) |          |                              |
 
-Thanh toán online: **[HUONG-DAN-VNPAY.md](HUONG-DAN-VNPAY.md)** (đăng ký sandbox, lấy key, thẻ test, lên production, nhân bản dữ liệu test). MoMo / VietQR: **[HUONG-DAN-THANH-TOAN-ONLINE.md](HUONG-DAN-THANH-TOAN-ONLINE.md)**.
+Thanh toán online: **[HUONG-DAN-VNPAY.md](HUONG-DAN-VNPAY.md)** (đăng ký sandbox, lấy key, thẻ test, lên production, nhân bản dữ liệu test). MoMo / VietQR: **[HUONG-DAN-THANH-TOAN-ONLINE.md](HUONG-DAN-THANH-TOAN-ONLINE.md)**. Đăng ký cổng thật cho doanh nghiệp: **[HUONG-DAN-DANG-KY-CONG-THANH-TOAN.md](HUONG-DAN-DANG-KY-CONG-THANH-TOAN.md)**.
 
 ## Chạy nhanh
 
