@@ -95,8 +95,8 @@ export const ui = {
     freeShipDone: t("Tuyệt! Đơn hàng được miễn phí vận chuyển", "Great! Your order ships free"),
     remove: t("Xóa", "Remove"),
     note: t(
-      "COD toàn quốc - Chuyển khoản trước được miễn phí vận chuyển",
-      "Nationwide COD - Free shipping when you pay by bank transfer",
+      "COD toàn quốc · Trả trước qua VNPay được freeship",
+      "Nationwide COD · Free shipping when you prepay with VNPay",
     ),
     upsell: t("Hoàn thiện liệu trình", "Complete your ritual"),
   },
@@ -105,7 +105,7 @@ export const ui = {
     // tên tab: ngắn, rõ việc khách đang làm (trang này noindex — không cần từ khóa SEO); layout thêm " | Mayqueen Slim"
     seoTitle: t("Đặt hàng", "Checkout"),
     // banner đầu trang (cùng bố cục các trang con: dòng nhỏ + tiêu đề 2 màu + mô tả)
-    eyebrow: t("COD hoặc chuyển khoản", "Cash on delivery or bank transfer"),
+    eyebrow: t("COD hoặc VNPay", "Cash on delivery or VNPay"),
     heroTitle: t("Hoàn tất", "Complete"),
     heroAccent: t("đơn hàng", "your order"),
     text: t(
@@ -121,19 +121,19 @@ export const ui = {
     payment: t("Hình thức thanh toán", "Payment method"),
     cod: t("Thanh toán khi nhận hàng (COD)", "Cash on delivery (COD)"),
     codNote: t("Kiểm tra hàng rồi mới thanh toán", "Inspect your order, then pay"),
-    bank: t("Chuyển khoản ngân hàng (quét mã QR)", "Bank transfer (scan QR)"),
-    bankNote: t(
-      "Có mã QR ngay, quét bằng app ngân hàng là xong",
-      "Get a QR code right away — scan it in your banking app",
+    vnpay: t("Thanh toán online qua VNPay", "Pay online with VNPay"),
+    vnpayNote: t(
+      "Quét QR ngân hàng hoặc dùng thẻ ATM, Visa, Mastercard",
+      "Scan a banking QR or pay by ATM, Visa or Mastercard",
     ),
     freeShipBadge: t("Freeship", "Free shipping"),
-    transferTip: t(
-      "Ưu tiên chuyển khoản trước được miễn phí vận chuyển",
-      "Pay by bank transfer first and shipping is free",
+    prepayTip: t(
+      "Thanh toán trước qua VNPay được miễn phí vận chuyển",
+      "Prepay with VNPay and shipping is free",
     ),
-    transferFreeShip: t(
-      "Chuyển khoản trước nên đơn được miễn phí vận chuyển.",
-      "You're paying by bank transfer, so shipping is free.",
+    prepayFreeShip: t(
+      "Thanh toán trước qua VNPay nên đơn được miễn phí vận chuyển.",
+      "You're prepaying with VNPay, so shipping is free.",
     ),
     summary: t("Đơn hàng của bạn", "Your order"),
     subtotal: t("Tạm tính", "Subtotal"),
@@ -170,9 +170,9 @@ export const ui = {
       "Cảm ơn bạn đã tin chọn Mayqueen. Chuyên viên sẽ sớm gọi xác nhận đơn hàng của bạn.",
       "Thank you for choosing Mayqueen. Our team will call you shortly to confirm your order.",
     ),
-    thanksTextBank: t(
-      "Cảm ơn bạn đã chọn Mayqueen! Vui lòng chuyển khoản theo thông tin bên dưới, chúng tôi sẽ gọi xác nhận khi nhận được tiền.",
-      "Thank you for choosing Mayqueen! Please transfer using the details below; we'll call to confirm once payment arrives.",
+    thanksTextPaid: t(
+      "Cảm ơn bạn! Đơn hàng đã được thanh toán qua VNPay. Chuyên viên sẽ sớm gọi xác nhận giao hàng.",
+      "Thank you! Your order has been paid with VNPay. Our team will call you shortly to arrange delivery.",
     ),
     orderId: t("Mã đơn", "Order ID"),
     backHome: t("Về trang chủ", "Back to home"),
@@ -237,13 +237,27 @@ export const ui = {
     payment: t("Thanh toán", "Payment"),
     methods: {
       cod: t("Thanh toán khi nhận hàng (COD)", "Cash on delivery (COD)"),
+      vnpay: t("VNPay (thanh toán online)", "VNPay (online payment)"),
       bank_transfer: t("Chuyển khoản ngân hàng", "Bank transfer"),
     },
     paid: t("Đã thanh toán", "Paid"),
-    awaitingPayment: t("Chờ thanh toán", "Awaiting payment"),
-    // khách đã bấm "Xác nhận đã thanh toán", shop đang đối chiếu tiền về
-    verifyingPayment: t("Đang kiểm tra thanh toán", "Verifying payment"),
-    reviewQr: t("Chưa chuyển khoản được? Xem lại mã QR", "Haven't paid yet? Show the QR code"),
+    // trạng thái tiền của đơn VNPay (khớp PAYMENT_STATUSES ở be/src/models/order.model.js)
+    paymentStates: {
+      pending: t("Đang chờ thanh toán", "Awaiting payment"),
+      failed: t("Chưa thanh toán", "Not paid"),
+      expired: t("Hết hạn thanh toán", "Payment expired"),
+      unpaid: t("Chưa thanh toán", "Not paid"),
+    },
+    retryPay: t("Thanh toán lại qua VNPay", "Pay again with VNPay"),
+    retryHint: t(
+      "Đơn chưa được thanh toán. Bạn có thể thanh toán lại — đơn chưa thanh toán sẽ tự hủy sau 24 giờ.",
+      "This order hasn't been paid yet. You can pay again — unpaid orders are cancelled automatically after 24 hours.",
+    ),
+    redirecting: t("Đang chuyển sang VNPay…", "Redirecting to VNPay…"),
+    retryError: t(
+      "Chưa mở được cổng thanh toán, vui lòng thử lại hoặc gọi hotline.",
+      "Couldn't open the payment page — please try again or call us.",
+    ),
     help: t("Cần hỗ trợ về đơn hàng?", "Need help with your order?"),
     helpText: t(
       `Gọi hotline / Zalo — chuyên viên Mayqueen hỗ trợ ${siteConfig.hours.vi}.`,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import Honeypot from "@/components/forms/Honeypot";
 import Image from "@/components/ui/Img";
@@ -9,14 +9,14 @@ import {
   Banknote,
   Check,
   CheckCircle2,
-  QrCode,
+  CreditCard,
+  Loader2,
+  ShieldCheck,
   ShoppingBag,
   Trash2,
   Truck,
 } from "lucide-react";
 import QtyStepper from "@/components/cart/QtyStepper";
-import BankTransferPanel from "@/components/payment/BankTransferPanel";
-import QrReveal from "@/components/payment/QrReveal";
 import Button from "@/components/ui/Button";
 import { siteConfig } from "@/config/site";
 import { useCart } from "@/context/CartContext";
@@ -24,8 +24,12 @@ import { href } from "@/i18n";
 import { api } from "@/lib/api";
 import CartPackSummary from "@/components/cart/CartPackSummary";
 import PackInfo from "@/components/cart/PackInfo";
-import { vietQrPayload } from "@/lib/vietqr";
 import ConsentCheckbox, { consentPayload } from "@/components/forms/ConsentCheckbox";
+import {
+  forgetPendingCheckout,
+  pendingCheckout,
+  rememberPendingCheckout,
+} from "@/components/payment/vnpay-session";
 import {
   NAME_MAX,
   cleanName,
@@ -38,102 +42,82 @@ import {
 
 const initial = { name: "", phone: "", address: "", province: "", note: "" };
 const LAST_ORDER = "mq_last_order"; // sessionStorage: đơn vừa đặt (hiện lại khi tải lại trang thành công)
-// sessionStorage: mã đơn đã cấp cho QR chuyển khoản — tải lại trang vẫn GIỮ ĐÚNG mã (khách có thể đã chuyển tiền
-// với nội dung này), chỉ bỏ khi đặt xong
-const TRANSFER_REF = "mq_transfer_ref";
-
-const readStoredTransfer = () => {
-  try {
-    const t = JSON.parse(sessionStorage.getItem(TRANSFER_REF) ?? "null");
-    return t?.code && t?.paymentRef && t?.accountNo ? t : null;
-  } catch {
-    return null;
-  }
-};
-const storeTransfer = (t) => {
-  try {
-    if (t) sessionStorage.setItem(TRANSFER_REF, JSON.stringify(t));
-    else sessionStorage.removeItem(TRANSFER_REF);
-  } catch {}
-};
 
 // Thông báo lỗi riêng của trang đặt hàng (theo ngôn ngữ trang)
 const MESSAGES = {
   vi: {
-    placeOrderPaid: "Xác nhận đã thanh toán",
-    stepsTitle: "Thanh toán chuyển khoản trong 3 bước",
+    payVnpay: "Thanh toán qua VNPay",
+    redirecting: "Đang chuyển sang VNPay…",
+    stepsTitle: "Thanh toán chỉ với 3 bước",
     steps: [
-      "Mở app ngân hàng, quét mã QR bên phải.",
-      "Kiểm tra số tiền và nội dung (mã đơn) đã điền sẵn, rồi xác nhận chuyển.",
-      "Quay lại đây, tick đồng ý và bấm “Xác nhận đã thanh toán”.",
+      "Bấm nút “Thanh toán qua VNPay”.",
+      "Quét mã QR bằng app ngân hàng, hoặc nhập thông tin thẻ.",
+      "Thanh toán xong, website tự đưa bạn quay lại để xem kết quả đơn hàng.",
     ],
-    stepsNote: "Đơn chuyển khoản được miễn phí vận chuyển và gọi xác nhận trong giờ làm việc.",
-    paidHint: "Bấm sau khi bạn đã chuyển khoản thành công.",
-    transferLoading: "Đang tạo mã QR…",
-    transferError: "Chưa tạo được mã QR.",
-    retry: "Thử lại",
-    transferNotReady: "Mã QR chưa sẵn sàng, vui lòng đợi giây lát rồi bấm lại.",
-    refRenewed:
-      "Mã thanh toán vừa được làm mới, vui lòng quét lại mã QR. Nếu bạn đã chuyển khoản theo mã cũ, hãy gọi hotline {phone} để được hỗ trợ.",
-    thanksPaid:
-      "Cảm ơn bạn! Chúng tôi đã nhận được xác nhận chuyển khoản, sẽ kiểm tra và gọi xác nhận đơn sớm nhất.",
-    reviewQr: "Chưa chuyển khoản được? Xem lại mã QR",
-    checking: "Đang kiểm tra",
-    paymentReceived:
-      "Cảm ơn bạn! Chúng tôi đã nhận được thanh toán. Đơn hàng đang được chuẩn bị, chuyên viên sẽ gọi xác nhận giao hàng.",
-    paidBadge: "Đã nhận thanh toán",
-    cancelled: "Đơn hàng này đã bị hủy. Nếu cần hỗ trợ, vui lòng gọi hotline {phone}.",
+    stepsNote: "Trả tiền xong là đơn được xác nhận ngay, lại còn miễn phí giao hàng.",
+    codTitle: "Nhận hàng rồi mới trả tiền",
+    codSteps: [
+      "Bấm nút “Xác nhận đặt hàng”.",
+      "Chuyên viên gọi điện xác nhận đơn trong giờ làm việc.",
+      "Kiểm tra hàng khi nhận, rồi trả tiền cho bưu tá.",
+    ],
+    codFree: "Đơn của bạn được miễn phí giao hàng.",
+    codFreeFrom: "Đơn từ {amount} được miễn phí giao hàng.",
+    vnpayBoxTitle: "Thanh toán an toàn qua VNPay",
+    vnpayBoxText:
+      "Bạn sẽ được chuyển sang trang VNPay để trả tiền. Thông tin thẻ do VNPay bảo mật, Mayqueen không lưu lại.",
+    vnpayHint: "Bạn có 15 phút để hoàn tất thanh toán.",
     network:
       "Mạng chậm hoặc mất kết nối nên chưa nhận được xác nhận. Vui lòng bấm “{button}” lại — hệ thống không tạo trùng đơn — hoặc gọi hotline {phone}.",
     priceChanged:
       "Giá sản phẩm vừa được cập nhật, tổng thanh toán mới là {total}. Vui lòng kiểm tra lại đơn rồi bấm “{button}” để xác nhận.",
-    priceChangedBank:
-      "Giá sản phẩm vừa được cập nhật, tổng mới là {total} (mã QR đã cập nhật theo). Nếu bạn đã chuyển khoản theo số tiền cũ, cứ bấm “{button}” — chúng tôi sẽ liên hệ đối soát phần chênh lệch.",
     unavailable:
       "Sản phẩm sau vừa ngừng bán nên đã được bỏ khỏi giỏ: {items}. Vui lòng kiểm tra lại đơn trước khi đặt.",
     track: "Tra cứu đơn hàng",
     remove: "Bỏ khỏi đơn",
     payUnavailable:
-      "Hình thức chuyển khoản tạm thời chưa hỗ trợ. Vui lòng chọn thanh toán khi nhận hàng (COD) hoặc gọi hotline {phone}.",
-    orTransfer: "Hoặc chọn chuyển khoản trước để được miễn phí vận chuyển ngay.",
+      "Thanh toán online tạm thời chưa hỗ trợ. Vui lòng chọn thanh toán khi nhận hàng (COD) hoặc gọi hotline {phone}.",
+    payLinkError:
+      "Chưa mở được trang VNPay cho đơn {code}. Giỏ hàng vẫn được giữ — bạn bấm thanh toán lại nhé, hoặc gọi hotline {phone}.",
+    orPrepay: "Hoặc thanh toán trước qua VNPay để được miễn phí vận chuyển ngay.",
+    paidBadge: "Đã thanh toán qua VNPay",
   },
   en: {
-    placeOrderPaid: "I've paid",
-    stepsTitle: "Pay by bank transfer in 3 steps",
+    payVnpay: "Pay with VNPay",
+    redirecting: "Redirecting to VNPay…",
+    stepsTitle: "Pay in just 3 steps",
     steps: [
-      "Open your banking app and scan the QR code on the right.",
-      "Check the pre-filled amount and note (your order ID), then confirm the transfer.",
-      "Come back, tick the consent box and press “I've paid”.",
+      "Press “Pay with VNPay”.",
+      "Scan the QR code in your banking app, or enter your card details.",
+      "Once paid, you'll be brought straight back here to see your order status.",
     ],
-    stepsNote: "Bank-transfer orders ship free; we'll call to confirm during business hours.",
-    paidHint: "Press this once your bank transfer has gone through.",
-    transferLoading: "Creating QR code…",
-    transferError: "Couldn't create the QR code.",
-    retry: "Try again",
-    transferNotReady: "The QR code isn't ready yet — please wait a moment and try again.",
-    refRenewed:
-      "Your payment code was refreshed — please scan the new QR. If you already paid with the old code, call {phone} and we'll sort it out.",
-    thanksPaid:
-      "Thank you! We've received your transfer confirmation and will verify it and call you shortly.",
-    reviewQr: "Haven't paid yet? Show the QR code again",
-    checking: "Verifying",
-    paymentReceived:
-      "Thank you! We've received your payment. Your order is being prepared and we'll call to arrange delivery.",
-    paidBadge: "Payment received",
-    cancelled: "This order has been cancelled. Need help? Call {phone}.",
+    stepsNote: "Your order is confirmed as soon as you pay — and shipping is free.",
+    codTitle: "Receive first, pay later",
+    codSteps: [
+      "Press “Place order”.",
+      "We'll call to confirm your order during business hours.",
+      "Check the parcel on delivery, then pay the courier.",
+    ],
+    codFree: "Your order ships free.",
+    codFreeFrom: "Orders from {amount} ship free.",
+    vnpayBoxTitle: "Pay securely with VNPay",
+    vnpayBoxText:
+      "You'll be taken to VNPay to pay. Your card details are protected by VNPay — Mayqueen never stores them.",
+    vnpayHint: "You have 15 minutes to complete your payment.",
     network:
       "Your connection is slow or offline, so we couldn't confirm your order. Please press “{button}” again — you won't be charged twice — or call {phone}.",
     priceChanged:
       "Prices were just updated; your new total is {total}. Please review your order and press “{button}” to confirm.",
-    priceChangedBank:
-      "Prices were just updated; your new total is {total} (the QR code has been updated). If you already paid the old amount, just press “{button}” — we'll contact you to settle the difference.",
     unavailable:
       "These items are no longer available and were removed from your cart: {items}. Please review your order.",
     track: "Track this order",
     remove: "Remove from order",
     payUnavailable:
-      "Bank transfer is temporarily unavailable. Please choose cash on delivery (COD) or call {phone}.",
-    orTransfer: "Or pay by bank transfer first to get free shipping right away.",
+      "Online payment is temporarily unavailable. Please choose cash on delivery (COD) or call {phone}.",
+    payLinkError:
+      "We couldn't open VNPay for order {code}. Your bag is saved — just press pay again, or call {phone}.",
+    orPrepay: "Or prepay with VNPay to get free shipping right away.",
+    paidBadge: "Paid with VNPay",
   },
 };
 
@@ -145,18 +129,11 @@ const newKey = () =>
   `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 
 /**
- * Tên hình thức thanh toán: phần trong ngoặc "(quét mã QR)" / "(COD)" giữ NGUYÊN KHỐI — màn hẹp thì cả ngoặc
- * xuống dòng cùng nhau, không bị ngắt "(quét / mã QR)".
+ * Tên hình thức thanh toán: phần trong ngoặc "(COD)" giữ NGUYÊN KHỐI — màn hẹp thì cả ngoặc
+ * xuống dòng cùng nhau, không bị ngắt giữa ngoặc.
  */
-// Từ ghép tiếng Việt KHÔNG được ngắt đôi ("ngân / hàng", "nhận / hàng") → nối bằng khoảng trắng không ngắt dòng
-const COMPOUNDS = [
-  "Thanh toán",
-  "nhận hàng",
-  "Chuyển khoản",
-  "ngân hàng",
-  "Cash on",
-  "Bank transfer",
-];
+// Từ ghép tiếng Việt KHÔNG được ngắt đôi ("nhận / hàng", "qua / VNPay") → nối bằng khoảng trắng không ngắt dòng
+const COMPOUNDS = ["Thanh toán", "nhận hàng", "qua VNPay", "Cash on", "with VNPay"];
 const keepWords = (s) => COMPOUNDS.reduce((acc, w) => acc.replace(w, w.replace(/ /g, "\u00a0")), s);
 
 function PayTitle({ text }) {
@@ -170,10 +147,11 @@ function PayTitle({ text }) {
 }
 
 const PAY_COD = "cod";
-const PAY_BANK = "bank_transfer";
+const PAY_VNPAY = "vnpay";
 
-// Trang đặt hàng: thông tin giao hàng + hình thức thanh toán (COD / chuyển khoản VietQR) + tóm tắt đơn.
+// Trang đặt hàng: thông tin giao hàng + hình thức thanh toán (COD / VNPay) + tóm tắt đơn.
 // Gửi tới backend POST /api/v1/orders (be/) — backend tính lại giá + phí ship theo đúng luật bên dưới.
+// VNPay: backend trả paymentUrl (link VNPay đã ký) → trình duyệt chuyển sang VNPay; kết quả ở /thanh-toan/vnpay.
 export default function CheckoutForm({ labels }) {
   const {
     lang,
@@ -186,82 +164,49 @@ export default function CheckoutForm({ labels }) {
     clear,
   } = useCart();
   const [paymentMethod, setPaymentMethod] = useState(PAY_COD);
-  // Chuyển khoản trước → miễn phí vận chuyển; COD → theo ngưỡng freeship (giỏ hàng tính sẵn).
+  // Trả trước qua VNPay → miễn phí vận chuyển; COD → theo ngưỡng freeship (giỏ hàng tính sẵn).
   // Giữ ĐỒNG BỘ với shippingFeeFor ở be/src/services/payment.service.js
-  const shipping = paymentMethod === PAY_BANK ? 0 : codShipping;
+  const shipping = paymentMethod === PAY_VNPAY ? 0 : codShipping;
   const total = subtotal + shipping;
-
-  // Chuyển khoản: chọn là có QR NGAY (mã đơn do server cấp trước — GET /orders/bank-transfer). QR dựng tại chỗ
-  // từ tổng tiền đang thấy → khách đổi số lượng là số tiền trên QR đổi theo.
-  const [transfer, setTransfer] = useState({ status: "idle", data: null }); // idle | loading | ready | error
-  const loadTransfer = async ({ fresh = false } = {}) => {
-    const stored = !fresh && readStoredTransfer();
-    if (stored) return setTransfer({ status: "ready", data: stored });
-    setTransfer({ status: "loading", data: null });
-    try {
-      const res = await api("/orders/bank-transfer", { retry: false });
-      storeTransfer(res.data);
-      setTransfer({ status: "ready", data: res.data });
-    } catch {
-      setTransfer({ status: "error", data: null });
-    }
-  };
-  const qrRef = useRef(null);
-  const scrollToQr = useRef(false); // vừa bấm chọn chuyển khoản → cuộn tới QR khi QR đã hiện
-  // vị trí cuộn TRƯỚC khi tự cuộn xuống QR → khách bấm lại COD thì cuộn mượt về đúng chỗ cũ
-  const scrollBeforeQr = useRef(null);
-  const smoothScrollTo = (y) => {
-    if (window.__lenis) window.__lenis.scrollTo(y, { duration: 0.9 });
-    else window.scrollTo({ top: y, behavior: "smooth" });
-  };
+  // Bấm VNPay → cuộn mượt xuống cho thấy trọn khung VNPay + ô đồng ý + nút thanh toán (đáy khung "Đơn hàng của
+  // bạn" chạm đáy màn hình); bấm lại COD → cuộn về đúng chỗ cũ.
+  const summaryRef = useRef(null);
+  const vnpayBoxRef = useRef(null);
+  const scrollIntent = useRef(null); // "toVnpay" | "back" — chỉ cuộn khi khách vừa bấm chọn
+  const scrollBefore = useRef(null);
   const selectPayment = (method) => {
-    if (method === PAY_BANK && paymentMethod !== PAY_BANK) scrollToQr.current = true;
-    // chuyển khoản → COD: khung QR biến mất; đã từng tự cuộn xuống QR thì cuộn về vị trí trước đó
-    if (method === PAY_COD && paymentMethod === PAY_BANK && scrollBeforeQr.current !== null) {
-      const back = scrollBeforeQr.current;
-      scrollBeforeQr.current = null;
-      requestAnimationFrame(() => requestAnimationFrame(() => smoothScrollTo(back)));
-    }
+    if (method === paymentMethod) return;
+    scrollIntent.current = method === PAY_VNPAY ? "toVnpay" : "back";
     setPaymentMethod(method);
-    if (method === PAY_BANK && transfer.status !== "ready" && transfer.status !== "loading")
-      loadTransfer();
   };
-  // Khách bấm "Chuyển khoản" → trang tự cuộn mượt xuống khung QR (để "Tổng cộng" vẫn nằm ngay phía trên),
-  // tránh tình trạng bấm xong màn hình đứng yên, khách không biết QR đã hiện ở đâu.
   useEffect(() => {
-    if (paymentMethod !== PAY_BANK || !scrollToQr.current) return;
-    if (transfer.status === "idle" || transfer.status === "loading") return; // đợi QR / lỗi hiện ra
-    scrollToQr.current = false;
+    const intent = scrollIntent.current;
+    scrollIntent.current = null;
+    if (!intent) return;
+    const to = (y) =>
+      window.__lenis
+        ? window.__lenis.scrollTo(y, { duration: 0.9 })
+        : window.scrollTo({ top: y, behavior: "smooth" });
+    if (intent === "back") {
+      if (scrollBefore.current !== null) to(scrollBefore.current);
+      scrollBefore.current = null;
+      return;
+    }
+    // đợi khung VNPay vẽ xong rồi mới đo vị trí
     requestAnimationFrame(() => {
-      const el = qrRef.current;
-      if (!el) return;
-      const top = el.getBoundingClientRect().top;
-      // Đích: ĐÁY khung "Đơn hàng của bạn" chạm đáy màn hình (chừa 20px) → thấy trọn QR, ô đồng ý, nút
-      // "Xác nhận đã thanh toán" + dòng nhắc, khung kết thúc gọn ở mép dưới.
-      // Giới hạn: không kéo quá làm khung QR chui dưới thanh menu (màn thấp / điện thoại → QR nằm ngay dưới menu).
-      const card = el.closest("aside")?.querySelector("button[type=submit]")?.parentElement;
-      const bottom = card ? card.getBoundingClientRect().bottom : top + 600;
-      const toBottom = bottom - window.innerHeight + 20; // đoạn cần kéo để đáy khung chạm đáy màn hình
-      const delta = Math.min(top - 90, toBottom);
-      if (Math.abs(delta) < 24) return; // đã đúng chỗ → không cuộn (tránh giật)
-      scrollBeforeQr.current = window.scrollY; // nhớ chỗ cũ để bấm lại COD thì quay về
-      const y = window.scrollY + delta;
-      if (window.__lenis) window.__lenis.scrollTo(y, { duration: 0.9 });
-      else window.scrollTo({ top: y, behavior: "smooth" });
+      const card = summaryRef.current?.getBoundingClientRect();
+      const box = vnpayBoxRef.current?.getBoundingClientRect();
+      if (!card || !box) return;
+      const fitBottom = card.bottom - window.innerHeight + 24; // đáy khung chạm đáy màn hình (chừa 24px)
+      const keepBoxVisible = box.top - 110; // không kéo quá làm khung VNPay chui dưới thanh menu
+      const delta = Math.min(fitBottom, keepBoxVisible);
+      if (delta < 24) return; // đã thấy đủ → không cuộn (tránh giật)
+      scrollBefore.current = window.scrollY;
+      to(window.scrollY + delta);
     });
-  }, [paymentMethod, transfer.status]);
-  const transferPayment = useMemo(() => {
-    const t = transfer.data;
-    if (!t) return null;
-    return {
-      bankName: t.bankName,
-      accountNo: t.accountNo,
-      accountName: t.accountName,
-      amount: total,
-      content: t.code,
-      qr: vietQrPayload({ bin: t.bin, accountNo: t.accountNo, amount: total, content: t.code }),
-    };
-  }, [transfer.data, total]);
+  }, [paymentMethod]);
+  // đang chuyển sang VNPay (giữ nút ở trạng thái chờ, không cho bấm lại)
+  const [redirecting, setRedirecting] = useState(false);
 
   const [values, setValues] = useState(initial);
   // ô "Tôi đồng ý … Chính sách bảo mật / đổi trả" — KHÔNG tick sẵn (luật yêu cầu khách chủ động đồng ý)
@@ -291,8 +236,8 @@ export default function CheckoutForm({ labels }) {
   const [accepted, setAccepted] = useState(null); // { sig, total } — tổng mới khách đã được báo
   const router = useRouter();
   const msg = MESSAGES[lang] ?? MESSAGES.vi;
-  // chọn chuyển khoản → nút cuối đổi thành "Xác nhận đã thanh toán" (khách quét QR, chuyển xong mới bấm)
-  const buttonLabel = paymentMethod === PAY_BANK ? msg.placeOrderPaid : labels.placeOrder;
+  // chọn VNPay → nút cuối đổi thành "Thanh toán qua VNPay"
+  const buttonLabel = paymentMethod === PAY_VNPAY ? msg.payVnpay : labels.placeOrder;
   // false khi render ở server / lần vẽ đầu, true sau khi trình duyệt nhận trang (giỏ hàng đã đọc được)
   const hydrated = useSyncExternalStore(
     noopSubscribe,
@@ -322,65 +267,6 @@ export default function CheckoutForm({ labels }) {
     successRef.current.focus({ preventScroll: true });
   }, [placedId]);
 
-  // Đơn chuyển khoản đang chờ shop kiểm tra tiền → hỏi lại trạng thái (15 giây / lần + ngay khi khách quay lại
-  // tab) qua API tra cứu (mã đơn + SĐT). Admin bấm "Xác nhận đã thanh toán" → màn này đổi sang "Đã nhận thanh toán".
-  // Dừng khi đã nhận tiền / đơn bị hủy / quá 30 phút / tra cứu lỗi (không hỏi mãi).
-  const watchPayment =
-    order?.paymentMethod === PAY_BANK &&
-    order.paymentStatus !== "paid" &&
-    order.orderStatus !== "cancelled" &&
-    Boolean(order.phone);
-  const watchKey = watchPayment ? `${order.orderId}|${order.phone}` : "";
-  useEffect(() => {
-    if (!watchKey) return;
-    const [code, phone] = watchKey.split("|");
-    const startedAt = Date.now();
-    let alive = true;
-    let timer = null;
-    const check = async () => {
-      if (!alive || document.visibilityState === "hidden") return;
-      try {
-        const res = await api(
-          `/orders/track/${encodeURIComponent(code)}?phone=${encodeURIComponent(phone)}`,
-          { retry: false },
-        );
-        if (!alive) return;
-        const d = res.data;
-        setOrder((prev) => {
-          if (!prev || prev.orderId !== code) return prev;
-          const next = {
-            ...prev,
-            paymentStatus: d.paymentStatus,
-            paymentClaimed: d.paymentClaimed,
-            payment: d.payment ?? prev.payment,
-            orderStatus: d.status,
-          };
-          try {
-            const saved = JSON.parse(sessionStorage.getItem(LAST_ORDER) ?? "null");
-            if (saved?.orderId === code)
-              sessionStorage.setItem(LAST_ORDER, JSON.stringify({ ...saved, ...next }));
-          } catch {}
-          return next;
-        });
-      } catch {
-        stop(); // không tìm thấy / bị giới hạn / lỗi mạng → thôi hỏi, giữ nguyên màn hình
-      }
-    };
-    const stop = () => {
-      alive = false;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-    const onVisible = () => document.visibilityState === "visible" && check();
-    timer = setInterval(() => {
-      if (Date.now() - startedAt > 30 * 60 * 1000) return stop();
-      check();
-    }, 15_000);
-    document.addEventListener("visibilitychange", onVisible);
-    check(); // tải lại trang → lấy trạng thái mới nhất ngay
-    return stop;
-  }, [watchKey]);
-
   /** Lỗi ở ô nào → cuộn tới + đặt con trỏ vào ô đầu tiên (điện thoại: lỗi thường nằm ngoài màn hình) */
   const focusField = (key) =>
     requestAnimationFrame(() => {
@@ -392,9 +278,40 @@ export default function CheckoutForm({ labels }) {
       el.focus({ preventScroll: true });
     });
 
+  /** Chuyển sang VNPay. Đơn trả về không kèm link (link cũ hết hạn) → xin link mới bằng mã đơn + SĐT */
+  const goToVnpay = async (placed, phone) => {
+    let url = placed.paymentUrl;
+    if (!url) {
+      const res = await api("/payments/vnpay/retry", {
+        method: "POST",
+        timeout: 20_000,
+        body: { orderId: placed.orderId, phone, lang },
+      });
+      if (res.data.paid) return false; // thực ra đã trả tiền → hiện màn thành công
+      url = res.data.paymentUrl;
+    }
+    if (!url) throw new Error("no payment url");
+    setRedirecting(true);
+    window.location.assign(url);
+    return true;
+  };
+  // Khách bấm "Quay lại" từ trang VNPay: trình duyệt khôi phục NGUYÊN trang cũ từ bộ nhớ (bfcache) — nút còn kẹt
+  // "Đang chuyển sang VNPay…" → mở khóa lại. Giỏ hàng + thông tin vẫn còn nguyên, bấm thanh toán là tiếp tục đúng
+  // đơn cũ (không tạo đơn mới).
+  useEffect(() => {
+    const onShow = (e) => {
+      if (!e.persisted) return;
+      locked.current = false;
+      setRedirecting(false);
+      setStatus("idle");
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
+
   const submit = async (e) => {
     e.preventDefault();
-    if (locked.current || status === "sending") return; // chặn bấm đặt hàng 2 lần
+    if (locked.current || status === "sending" || redirecting) return; // chặn bấm đặt hàng 2 lần
     setFormError(""); // bỏ thông báo lỗi của lần bấm trước (không hiện 2 lỗi cùng lúc)
     const next = {};
     const problem = nameProblem(values.name);
@@ -408,59 +325,78 @@ export default function CheckoutForm({ labels }) {
     setErrors(next);
     if (Object.keys(next).length) return focusField(Object.keys(next)[0]);
 
-    // chuyển khoản mà chưa có mã QR (đang tạo / lỗi mạng) → chưa gửi được
-    const paymentRef = paymentMethod === PAY_BANK ? transfer.data?.paymentRef : undefined;
-    if (paymentMethod === PAY_BANK && !paymentRef) {
-      setStatus("error");
-      setFormError(msg.transferNotReady);
-      if (transfer.status === "error") loadTransfer();
-      return;
-    }
-
     const items = lines.map(({ slug, optionId, qty }) => ({ slug, optionId, qty }));
-    // Mã chống trùng đơn: giữ nguyên khi khách bấm lại sau lỗi mạng (backend trả đơn đã tạo, không tạo đơn 2),
-    // đổi mã khi giỏ hàng, hình thức thanh toán hoặc mã chuyển khoản đổi (là đơn khác)
-    const sig = JSON.stringify({ items, paymentMethod, paymentRef });
-    if (attempt.current?.sig !== sig) attempt.current = { sig, key: newKey() };
+    const phone = values.phone.trim();
+    const customer = { ...values, name: cleanName(values.name), phone };
+    // Mã chống trùng đơn: giữ nguyên khi khách bấm lại với giỏ + thông tin + hình thức thanh toán Y HỆT (lỗi mạng,
+    // hoặc quay về từ VNPay rồi bấm thanh toán tiếp) → backend trả CHÍNH đơn đã tạo, không tạo đơn thứ 2.
+    // Có thay đổi = đơn khác → mã mới, kèm mã đơn VNPay dở dang cũ để backend hủy đơn đó.
+    const sig = JSON.stringify({ items, paymentMethod, customer });
+    const pending = pendingCheckout();
+    if (attempt.current?.sig !== sig)
+      attempt.current = { sig, key: pending?.sig === sig ? pending.key : newKey() };
+    const replaceOrderId = pending && pending.sig !== sig ? pending.orderId : undefined;
     // Khách đã được báo giá mới (lỗi PRICE_CHANGED) và bấm đặt lại → đồng ý với tổng mới đó
     const expectedTotal = accepted?.sig === sig ? accepted.total : total;
 
     locked.current = true;
     setStatus("sending");
     setFormError("");
+    let placed = null;
     try {
       const res = await api("/orders", {
         method: "POST",
         timeout: 25_000,
         body: {
-          customer: { ...values, name: cleanName(values.name), phone: values.phone.trim() },
+          customer,
           items,
           paymentMethod,
-          ...(paymentRef && { paymentRef }),
           lang,
           consent: consentPayload(),
           idempotencyKey: attempt.current.key,
           expectedTotal,
+          ...(replaceOrderId && { replaceOrderId }),
           website: honeypot.current?.value ?? "",
         },
       });
       // giữ SĐT để link "Tra cứu đơn hàng" điền sẵn cả mã đơn lẫn SĐT (khách không phải gõ lại)
-      const placed = { ...res.data, phone: values.phone.trim() };
-      setOrder(placed);
-      locked.current = false; // màn "thành công" đã thay form → mở khoá sẵn cho lần mua sau
+      placed = { ...res.data, phone };
+
+      // VNPay chưa trả tiền → GIỮ NGUYÊN giỏ hàng + form (khách hủy / quay lại vẫn thanh toán tiếp được), nhớ đơn
+      // dở dang của tab này rồi chuyển sang VNPay. Giỏ chỉ được dọn khi VNPay xác nhận đã trả tiền.
+      // (Dọn giỏ ở đây = form biến thành "Giỏ hàng trống", trang co lại → giật xuống footer trước khi chuyển trang.)
+      if (placed.paymentMethod === PAY_VNPAY && placed.paymentStatus !== "paid") {
+        rememberPendingCheckout({ orderId: placed.orderId, phone, sig, key: attempt.current.key });
+        if (await goToVnpay(placed, phone)) return; // giữ "đang chuyển…" tới khi trang chuyển đi
+        placed = { ...placed, paymentStatus: "paid" };
+      }
+
+      // Đơn xong hẳn (COD đã đặt / VNPay đã trả) → dọn giỏ, quên đơn dở dang + mã chống trùng
+      forgetPendingCheckout();
       attempt.current = null;
       setAccepted(null);
+      clear();
+      setAgree(false); // đơn sau khách tick lại (mỗi lần gửi thông tin = 1 lần đồng ý)
+      setOrder(placed);
+      locked.current = false; // màn "thành công" đã thay form → mở khoá sẵn cho lần mua sau
       try {
         sessionStorage.setItem(LAST_ORDER, JSON.stringify({ ...placed, at: Date.now() }));
       } catch {}
-      // mã chuyển khoản đã thuộc về đơn này → đơn sau lấy mã mới
-      storeTransfer(null);
-      setTransfer({ status: "idle", data: null });
-      clear();
-      setAgree(false); // đơn sau khách tick lại (mỗi lần gửi thông tin = 1 lần đồng ý)
     } catch (err) {
       locked.current = false;
       setStatus("error");
+      setRedirecting(false);
+      // Đơn đã tạo nhưng chưa mở được VNPay (mạng) → giỏ + form còn nguyên; bấm lại = tiếp tục đúng đơn này
+      if (placed) {
+        setFormError(
+          err.status === 0
+            ? msg.network.replace("{phone}", siteConfig.phone).replace("{button}", buttonLabel)
+            : msg.payLinkError
+                .replace("{code}", placed.orderId)
+                .replace("{phone}", siteConfig.phone),
+        );
+        return;
+      }
       // backend kiểm tra lại cùng luật → báo đúng ô sai, câu chữ theo ngôn ngữ trang
       const fields = new Set((Array.isArray(err.details) ? err.details : []).map((d) => d.field));
       // backend bắt buộc có đồng ý Chính sách bảo mật / đổi trả → báo ngay ở ô tick
@@ -488,20 +424,14 @@ export default function CheckoutForm({ labels }) {
         // Giá vừa đổi → không tự đặt với số tiền khác: báo tổng mới, khách bấm lại = đồng ý
         setAccepted({ sig, total: err.details.total });
         router.refresh();
-        // chuyển khoản: khách có thể ĐÃ chuyển theo số cũ → trấn an + hướng dẫn rõ (không để khách hoang mang)
         setFormError(
-          (paymentMethod === PAY_BANK ? msg.priceChangedBank : msg.priceChanged)
+          msg.priceChanged
             .replace("{total}", formatPrice(err.details.total, lang))
             .replace("{button}", buttonLabel),
         );
       } else if (err.code === "PAYMENT_METHOD_UNAVAILABLE") {
         setPaymentMethod(PAY_COD);
         setFormError(msg.payUnavailable.replace("{phone}", siteConfig.phone));
-      } else if (err.code === "PAYMENT_REF_INVALID" || err.code === "PAYMENT_REF_USED") {
-        // mã chuyển khoản hỏng / đã thuộc đơn khác → cấp mã mới, khách quét lại QR
-        storeTransfer(null);
-        loadTransfer({ fresh: true });
-        setFormError(msg.refRenewed.replace("{phone}", siteConfig.phone));
       } else if (err.status === 0)
         // mất mạng / quá lâu: đơn CÓ THỂ đã lưu → bấm lại an toàn nhờ mã chống trùng
         setFormError(
@@ -512,48 +442,26 @@ export default function CheckoutForm({ labels }) {
   };
 
   if (order) {
-    // đơn chuyển khoản chưa nhận tiền → còn giữ thông tin chuyển khoản (thu gọn nếu khách đã báo chuyển xong)
-    const cancelled = order.orderStatus === "cancelled";
-    const paidOk = order.paymentMethod === PAY_BANK && order.paymentStatus === "paid" && !cancelled;
-    const transfer = order.payment && order.paymentStatus !== "paid" && !cancelled;
-    const claimed = transfer && order.paymentClaimed;
+    const paidOnline = order.paymentMethod === PAY_VNPAY && order.paymentStatus === "paid";
+    const trackHref = `${href(lang, "/tra-cuu-don-hang")}?ma=${encodeURIComponent(order.orderId)}${order.phone ? `&sdt=${encodeURIComponent(order.phone)}` : ""}`;
     return (
       <div
         ref={successRef}
         tabIndex={-1}
-        className={cn(
-          // khung trang (section-y) đã có lề 64–96px trên/dưới → không thêm lề riêng, kéo gọn bớt 1 chút
-          // (tổng còn ~48–64px mỗi phía thay vì ~136px)
-          "mx-auto -my-4 text-center outline-none sm:-my-6 lg:-my-8",
-          transfer ? "max-w-3xl" : "max-w-lg",
-        )}
+        // khung trang (section-y) đã có lề 64–96px trên/dưới → không thêm lề riêng, kéo gọn bớt 1 chút
+        className="mx-auto -my-4 max-w-lg text-center outline-none sm:-my-6 lg:-my-8"
         role="status"
       >
         <span className="bg-leaf-soft text-sage-700 mx-auto grid size-20 [animation:popIn_.5s_ease-out] place-items-center rounded-full">
           <CheckCircle2 className="size-10" aria-hidden="true" />
         </span>
         <h2 className="h-display mt-6 text-4xl">{labels.thanks}</h2>
-        {/* chuyển khoản: khung rộng hơn + text-balance → câu cảm ơn đúng 2 dòng dài đều nhau */}
-        <p
-          className={cn(
-            "text-ink-soft mx-auto mt-3",
-            transfer ? "max-w-xl text-balance" : "max-w-lg",
-          )}
-        >
-          {cancelled
-            ? msg.cancelled.replace("{phone}", siteConfig.phone)
-            : paidOk
-              ? msg.paymentReceived
-              : claimed
-                ? msg.thanksPaid
-                : transfer
-                  ? labels.thanksTextBank
-                  : labels.thanksText}
+        <p className="text-ink-soft mx-auto mt-3 max-w-lg">
+          {paidOnline ? labels.thanksTextPaid : labels.thanksText}
         </p>
-        {/* shop đã xác nhận nhận tiền (cập nhật tự động, không cần tải lại trang) */}
-        {paidOk && (
+        {paidOnline && (
           <p className="mt-4 inline-flex [animation:popIn_.4s_ease-out] items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-1.5 text-sm font-semibold text-emerald-800">
-            <CheckCircle2 className="size-4" aria-hidden="true" />
+            <ShieldCheck className="size-4" aria-hidden="true" />
             {msg.paidBadge}
           </p>
         )}
@@ -561,19 +469,6 @@ export default function CheckoutForm({ labels }) {
           {labels.orderId}: <strong className="text-forest">{order.orderId}</strong> -{" "}
           {formatPrice(order.total, lang)}
         </p>
-        {/* khách đã báo chuyển khoản → QR thu gọn (phòng khi bấm nhầm trước khi chuyển xong) */}
-        {claimed ? (
-          <QrReveal label={msg.reviewQr} className="mt-6">
-            <BankTransferPanel
-              payment={order.payment}
-              lang={lang}
-              badge={msg.checking}
-              className="mt-4"
-            />
-          </QrReveal>
-        ) : (
-          transfer && <BankTransferPanel payment={order.payment} lang={lang} className="mt-8" />
-        )}
         <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <Button href={href(lang, "/san-pham")} arrow>
             {labels.continue}
@@ -583,7 +478,7 @@ export default function CheckoutForm({ labels }) {
           </Button>
         </div>
         <a
-          href={`${href(lang, "/tra-cuu-don-hang")}?ma=${encodeURIComponent(order.orderId)}${order.phone ? `&sdt=${encodeURIComponent(order.phone)}` : ""}`}
+          href={trackHref}
           className="text-sage-700 hover:text-forest mt-6 inline-block text-sm font-medium underline-offset-4 hover:underline"
         >
           {msg.track} →
@@ -692,25 +587,25 @@ export default function CheckoutForm({ labels }) {
           </div>
         </fieldset>
 
-        {/* LUÔN dãn cho đáy 2 cột bằng nhau (bấm COD ↔ chuyển khoản thẻ không co giật). Chuyển khoản: phần dãn
-            thêm có hướng dẫn 3 bước bên dưới nên không bị trống */}
+        {/* LUÔN dãn cho đáy 2 cột bằng nhau (bấm COD ↔ VNPay thẻ không co giật). VNPay: phần dãn thêm có hướng dẫn
+            3 bước bên dưới nên không bị trống */}
         <fieldset className="reveal bg-pearl shadow-card rounded-lg p-5 sm:p-8 lg:flex-1">
           <legend className="sr-only">{labels.payment}</legend>
           <h2 className="text-forest font-serif text-2xl">{labels.payment}</h2>
-          {/* Lời nhắc ưu đãi: chuyển khoản trước được freeship */}
+          {/* Lời nhắc ưu đãi: trả trước được freeship */}
           <p className="text-sage-800 mt-2 flex items-center gap-2 text-sm">
             <Truck className="text-sage-600 size-4 shrink-0" aria-hidden="true" />
-            {labels.transferTip}
+            {labels.prepayTip}
           </p>
           {/* 2 thẻ chọn dạng radio thật (bàn phím: Tab vào nhóm, mũi tên để đổi) */}
           <div role="radiogroup" aria-label={labels.payment} className="mt-5 grid gap-3">
             {[
               { value: PAY_COD, Icon: Banknote, title: labels.cod, note: labels.codNote },
               {
-                value: PAY_BANK,
-                Icon: QrCode,
-                title: labels.bank,
-                note: labels.bankNote,
+                value: PAY_VNPAY,
+                Icon: CreditCard,
+                title: labels.vnpay,
+                note: labels.vnpayNote,
                 badge: labels.freeShipBadge,
               },
             ].map(({ value, Icon, title, note, badge }) => {
@@ -767,31 +662,46 @@ export default function CheckoutForm({ labels }) {
             })}
           </div>
 
-          {/* Máy tính: chọn chuyển khoản → hướng dẫn 3 bước (khớp khung QR ở cột bên cạnh), lấp phần thẻ được kéo
-              dài thay vì để trống. Điện thoại: QR nằm ngay bên dưới, có hướng dẫn riêng → ẩn. */}
-          {paymentMethod === PAY_BANK && (
-            <div className="border-forest/10 mt-6 hidden border-t pt-6 lg:block">
-              <p className="text-forest text-sm font-semibold">{msg.stepsTitle}</p>
-              <ol className="mt-4 space-y-3.5">
-                {msg.steps.map((step, i) => (
-                  <li key={step} className="flex items-start gap-3 text-sm">
-                    <span className="bg-sage-100 text-sage-800 grid size-6 shrink-0 place-items-center rounded-full text-xs font-bold">
-                      {i + 1}
-                    </span>
-                    <span className="text-ink-soft pt-0.5 leading-relaxed">{step}</span>
-                  </li>
-                ))}
-              </ol>
-              <p className="bg-sage-50 text-sage-800 mt-5 rounded-xl px-4 py-3 text-xs leading-relaxed">
-                {msg.stepsNote}
-              </p>
-            </div>
-          )}
+          {/* Máy tính: hướng dẫn 3 bước theo hình thức đang chọn — lấp phần thẻ được kéo dài cho bằng cột phải
+              thay vì để trống. Điện thoại: các thẻ xếp dọc, không có khoảng trống → ẩn. */}
+          {(() => {
+            const vnpay = paymentMethod === PAY_VNPAY;
+            const steps = vnpay ? msg.steps : msg.codSteps;
+            const note = vnpay
+              ? msg.stepsNote
+              : codShipping === 0
+                ? msg.codFree
+                : msg.codFreeFrom.replace(
+                    "{amount}",
+                    formatPrice(siteConfig.freeShipThreshold, lang),
+                  );
+            return (
+              <div className="border-forest/10 mt-6 hidden border-t pt-6 lg:block">
+                <p className="text-forest text-sm font-semibold">
+                  {vnpay ? msg.stepsTitle : msg.codTitle}
+                </p>
+                <ol className="mt-4 space-y-3.5">
+                  {steps.map((step, i) => (
+                    <li key={step} className="flex items-start gap-3 text-sm">
+                      <span className="bg-sage-100 text-sage-800 grid size-6 shrink-0 place-items-center rounded-full text-xs font-bold">
+                        {i + 1}
+                      </span>
+                      <span className="text-ink-soft pt-0.5 leading-relaxed">{step}</span>
+                    </li>
+                  ))}
+                </ol>
+                <p className="bg-sage-50 text-sage-800 mt-5 rounded-xl px-4 py-3 text-xs leading-relaxed text-pretty">
+                  {note}
+                </p>
+              </div>
+            );
+          })()}
         </fieldset>
       </div>
 
       <aside className="lg:sticky lg:top-28 lg:self-start">
         <div
+          ref={summaryRef}
           style={{ "--reveal-delay": "150ms" }}
           className="reveal bg-pearl shadow-card text-ink rounded-lg p-6 sm:p-8"
         >
@@ -895,17 +805,17 @@ export default function CheckoutForm({ labels }) {
                 )}{" "}
                 <button
                   type="button"
-                  onClick={() => selectPayment(PAY_BANK)}
+                  onClick={() => selectPayment(PAY_VNPAY)}
                   className="text-forest hover:text-sage-700 font-semibold transition-colors"
                 >
-                  {msg.orTransfer}
+                  {msg.orPrepay}
                 </button>
               </p>
             )}
-            {/* chuyển khoản làm phí ship về 0 (dù chưa đủ ngưỡng) → nói rõ lý do */}
-            {paymentMethod === PAY_BANK && codShipping > 0 && (
+            {/* trả trước qua VNPay làm phí ship về 0 (dù chưa đủ ngưỡng) → nói rõ lý do */}
+            {paymentMethod === PAY_VNPAY && codShipping > 0 && (
               <p className="bg-sage-50 text-sage-800 -mt-1 rounded-xl px-3 py-2 text-xs leading-relaxed">
-                {labels.transferFreeShip}
+                {labels.prepayFreeShip}
               </p>
             )}
             <div className="border-forest/10 flex items-baseline justify-between border-t pt-4">
@@ -913,28 +823,20 @@ export default function CheckoutForm({ labels }) {
               <dd className="text-forest font-serif text-3xl">{formatPrice(total, lang)}</dd>
             </div>
           </dl>
-          {/* Chọn chuyển khoản → QR hiện NGAY dưới "Tổng cộng" (đúng số tiền vừa thấy), sát nút "Xác nhận đã
-              thanh toán" → khách thấy liền 1 mạch: số tiền → quét QR → bấm xác nhận. Chọn xong trang tự cuộn tới đây. */}
-          {paymentMethod === PAY_BANK && (
-            <div ref={qrRef} className="mt-5 scroll-mt-28" aria-live="polite">
-              {transfer.status === "ready" && transferPayment ? (
-                <BankTransferPanel payment={transferPayment} lang={lang} variant="inline" />
-              ) : transfer.status === "error" ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-                  <span>{msg.transferError}</span>
-                  <button
-                    type="button"
-                    onClick={() => loadTransfer()}
-                    className="rounded-full border border-red-300 bg-white px-3 py-1 text-xs font-semibold transition-colors hover:bg-red-100"
-                  >
-                    {msg.retry}
-                  </button>
-                </div>
-              ) : (
-                <div className="border-sage-200 bg-sage-50/50 text-ink-muted flex h-40 animate-pulse items-center justify-center rounded-3xl border text-sm">
-                  {msg.transferLoading}
-                </div>
-              )}
+          {/* Chọn VNPay → khung giới thiệu ngay dưới "Tổng cộng", sát nút thanh toán */}
+          {paymentMethod === PAY_VNPAY && (
+            <div
+              ref={vnpayBoxRef}
+              className="border-sage-200 bg-sage-50/50 mt-5 flex gap-3 rounded-3xl border p-4 text-left"
+              aria-live="polite"
+            >
+              <span className="bg-sage-100 text-sage-700 grid size-10 shrink-0 place-items-center rounded-full">
+                <ShieldCheck className="size-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-forest text-[15px] font-semibold">{msg.vnpayBoxTitle}</p>
+                <p className="text-ink-soft mt-1 text-xs leading-relaxed">{msg.vnpayBoxText}</p>
+              </div>
             </div>
           )}
           {status === "error" && formError && (
@@ -962,18 +864,27 @@ export default function CheckoutForm({ labels }) {
             size="lg"
             arrow
             className="mt-5 w-full"
-            disabled={status === "sending"}
+            disabled={status === "sending" || redirecting}
           >
-            {status === "sending" ? labels.sending : buttonLabel}
+            {redirecting ? (
+              <span className="inline-flex items-center gap-2">
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                {msg.redirecting}
+              </span>
+            ) : status === "sending" ? (
+              labels.sending
+            ) : (
+              buttonLabel
+            )}
           </Button>
-          {/* chuyển khoản: nhắc rõ bấm SAU khi chuyển xong (thay dòng "thông tin được bảo mật") */}
+          {/* VNPay: nhắc thời hạn thanh toán (thay dòng "thông tin được bảo mật") */}
           <p
             className={cn(
               "mt-3 text-center text-xs",
-              paymentMethod === PAY_BANK ? "text-sage-800 font-medium" : "text-ink-muted",
+              paymentMethod === PAY_VNPAY ? "text-sage-800 font-medium" : "text-ink-muted",
             )}
           >
-            {paymentMethod === PAY_BANK ? msg.paidHint : labels.secure}
+            {paymentMethod === PAY_VNPAY ? msg.vnpayHint : labels.secure}
           </p>
         </div>
       </aside>

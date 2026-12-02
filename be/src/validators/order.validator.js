@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ORDER_STATUSES, PAYMENT_METHODS, PAYMENT_STATUSES } from "../models/order.model.js";
+import { CHECKOUT_PAYMENT_METHODS, ORDER_STATUSES } from "../models/order.model.js";
 import {
   consent,
   pageQuery,
@@ -29,10 +29,9 @@ export const createOrderSchema = z.object({
     )
     .min(1, "Giỏ hàng trống")
     .max(30),
-  // hình thức thanh toán khách chọn (phí ship tính lại ở server theo hình thức này)
-  paymentMethod: z.enum(PAYMENT_METHODS).optional().default("cod"),
-  // chuyển khoản: mã đơn server đã cấp trước (GET /orders/bank-transfer) — chính là nội dung trên mã QR khách vừa quét
-  paymentRef: z.string().trim().max(80).optional(),
+  // hình thức thanh toán khách chọn (phí ship tính lại ở server theo hình thức này).
+  // "bank_transfer" (VietQR cũ) không còn nhận.
+  paymentMethod: z.enum(CHECKOUT_PAYMENT_METHODS).optional().default("cod"),
   lang: z.enum(["vi", "en"]).optional().default("vi"),
   consent,
   website: z.string().max(500).optional().default(""), // ô bẫy bot (người dùng không thấy)
@@ -43,13 +42,20 @@ export const createOrderSchema = z.object({
     .optional(),
   // tổng tiền khách đang thấy → lệch với giá hiện tại (admin vừa đổi giá) thì báo khách xem lại, không tự tính khác
   expectedTotal: z.coerce.number().int().min(0).optional(),
+  // đơn VNPay chưa thanh toán mà lần đặt này thay thế (khách đổi giỏ / thông tin rồi đặt lại) → hủy đơn đó
+  replaceOrderId: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^MQ[0-9A-Z]{6}$/)
+    .optional(),
 });
 
 export const listOrdersQuery = pageQuery.extend({
   status: z.enum(ORDER_STATUSES).optional(),
   q: searchQuery, // mã đơn / SĐT / tên khách
-  // lọc theo thanh toán: cod | bank_transfer | awaiting (chuyển khoản chưa nhận tiền) | paid (đã nhận tiền)
-  payment: z.enum(["cod", "bank_transfer", "awaiting", "paid"]).optional(),
+  // lọc theo thanh toán: cod | vnpay | bank_transfer (đơn cũ) | awaiting (VNPay chưa trả tiền) | paid
+  payment: z.enum(["cod", "vnpay", "bank_transfer", "awaiting", "paid"]).optional(),
 });
 
 export const orderCodeParam = z.object({ code: z.string().trim().min(4).max(20) });
@@ -58,12 +64,26 @@ export const updateOrderSchema = z
   .object({
     status: z.enum(ORDER_STATUSES).optional(),
     adminNote: z.string().trim().max(2000).optional(),
-    // "paid" = admin đã đối chiếu sao kê, xác nhận đã nhận tiền chuyển khoản; "unpaid" = bỏ xác nhận (bấm nhầm)
-    paymentStatus: z.enum(PAYMENT_STATUSES).optional(),
     // bản admin đang mở → đơn đã đổi sau đó (người khác / tab khác) thì 409, không ghi đè (utils/stale.js)
     expectedUpdatedAt: z.iso.datetime().optional(),
   })
-  .refine(
-    (v) => v.status || v.paymentStatus || v.adminNote !== undefined,
-    "Không có gì để cập nhật",
-  );
+  .refine((v) => v.status || v.adminNote !== undefined, "Không có gì để cập nhật");
+
+/**
+ * Khách bấm "Thanh toán lại qua VNPay": mã đơn + (SĐT đặt hàng HOẶC retryToken do trang kết quả VNPay cấp).
+ */
+export const retryPaymentSchema = z
+  .object({
+    orderId: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^MQ[0-9A-Z]{6}$/, "Mã đơn không hợp lệ"),
+    phone: phone.optional(),
+    token: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{32}$/)
+      .optional(),
+    lang: z.enum(["vi", "en"]).optional(),
+  })
+  .refine((v) => v.phone || v.token, "Thiếu số điện thoại");

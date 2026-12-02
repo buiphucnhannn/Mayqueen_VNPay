@@ -201,8 +201,8 @@ export const policies = [
       title: t("Giao hàng", "Delivered"),
       accent: t("tận nơi", "to your door"),
       text: t(
-        "Nội thành Hà Nội 1–2 ngày, các tỉnh thành khác 2–5 ngày làm việc. Miễn phí vận chuyển cho đơn từ 500.000₫ hoặc chuyển khoản trước.",
-        "Hanoi in 1–2 days, other provinces in 2–5 working days. Free shipping on orders from 500,000₫ or paid by bank transfer.",
+        "Nội thành Hà Nội 1–2 ngày, các tỉnh thành khác 2–5 ngày làm việc. Miễn phí vận chuyển cho đơn từ 500.000₫ hoặc thanh toán trước qua VNPay.",
+        "Hanoi in 1–2 days, other provinces in 2–5 working days. Free shipping on orders from 500,000₫ or prepaid with VNPay.",
       ),
     },
     sections: [
@@ -253,10 +253,10 @@ export const policies = [
             ),
           },
           {
-            label: t("Freeship khi chuyển khoản trước", "Free shipping for bank transfers"),
+            label: t("Freeship khi thanh toán trước", "Free shipping for prepaid orders"),
             text: t(
-              "Đơn hàng thanh toán bằng chuyển khoản ngân hàng (quét mã QR) trước khi giao được miễn phí 100% cước vận chuyển toàn quốc với MỌI giá trị đơn hàng (xem Chính sách thanh toán).",
-              "Orders paid in advance by bank transfer (QR code) ship 100% free nationwide, whatever the order value (see our Payment Policy).",
+              "Đơn hàng thanh toán trước qua cổng VNPay được miễn phí 100% cước vận chuyển toàn quốc với MỌI giá trị đơn hàng (xem Chính sách thanh toán).",
+              "Orders prepaid online with VNPay ship 100% free nationwide, whatever the order value (see our Payment Policy).",
             ),
           },
           {
@@ -295,10 +295,7 @@ export const policies = [
   {
     slug: "thanh-toan",
     urlSlug: { vi: "thanh-toan", en: "payment" },
-    seoTitle: t(
-      "Chính sách thanh toán – COD và chuyển khoản",
-      "Payment policy – COD & bank transfer",
-    ),
+    seoTitle: t("Chính sách thanh toán – COD và VNPay", "Payment policy – COD & VNPay"),
     title: t("Chính sách thanh toán", "Payment policy"),
     heading: t("Chính sách thanh toán và kiểm hàng", "Payment & Inspection Policy"),
     hero: {
@@ -306,22 +303,22 @@ export const policies = [
       title: t("Thanh toán", "Pay"),
       accent: t("linh hoạt", "your way"),
       text: t(
-        "Thanh toán khi nhận hàng (COD) không cần đặt cọc, hoặc chuyển khoản qua mã QR để được miễn phí vận chuyển. Luôn được đồng kiểm cùng bưu tá. Áp dụng toàn quốc.",
-        "Cash on delivery (COD) with no deposit, or bank transfer by QR code for free shipping. You can always inspect the parcel with the courier. Nationwide.",
+        "Thanh toán khi nhận hàng (COD) không cần đặt cọc, hoặc thanh toán online qua VNPay để được miễn phí vận chuyển. Luôn được đồng kiểm cùng bưu tá. Áp dụng toàn quốc.",
+        "Cash on delivery (COD) with no deposit, or pay online with VNPay for free shipping. You can always inspect the parcel with the courier. Nationwide.",
       ),
     },
     sections: [
       {
         title: t("3.1. Phương thức thanh toán", "3.1. Payment method"),
         text: t(
-          "Để tạo sự tiện lợi tối đa, Mayqueen áp dụng phương thức **Thanh toán tiền mặt khi nhận hàng (Ship COD - Cash on Delivery)** trên toàn quốc. Ngoài ra, quý khách có thể chọn **Chuyển khoản ngân hàng qua mã QR** (xem mục 3.3).",
-          "For maximum convenience, Mayqueen offers **Cash on Delivery (COD)** nationwide. You may also choose **Bank transfer via QR code** (see section 3.3).",
+          "Để tạo sự tiện lợi tối đa, Mayqueen áp dụng phương thức **Thanh toán tiền mặt khi nhận hàng (Ship COD - Cash on Delivery)** trên toàn quốc. Ngoài ra, quý khách có thể chọn **Thanh toán online qua VNPay** (xem mục 3.3).",
+          "For maximum convenience, Mayqueen offers **Cash on Delivery (COD)** nationwide. You may also choose **Pay online with VNPay** (see section 3.3).",
         ),
         items: [
           {
             text: t(
-              "Khách hàng không bắt buộc phải đặt cọc hay chuyển khoản trước.",
-              "No deposit or advance bank transfer is required.",
+              "Khách hàng không bắt buộc phải đặt cọc hay thanh toán trước.",
+              "No deposit or advance payment is required.",
             ),
           },
           {
@@ -363,9 +360,9 @@ export const policies = [
               "If the goods are as described and intact, please pay the courier in full. If the parcel shows signs of being severely crushed, damp, the wrong item or tampered with, you have the right to REFUSE DELIVERY and call our Hotline immediately for prompt resolution. You will not pay any return fee in this case.",
             ),
           },
-          // ── BỔ SUNG (hình thức chuyển khoản) — các dòng trên giữ NGUYÊN VĂN tài liệu khách ──
+          // ── BỔ SUNG (đơn trả trước) — các dòng trên giữ NGUYÊN VĂN tài liệu khách ──
           {
-            label: t("Đơn hàng đã chuyển khoản", "Prepaid orders"),
+            label: t("Đơn hàng đã thanh toán trước", "Prepaid orders"),
             text: t(
               "Quý khách vẫn được đồng kiểm như trên và không phải thanh toán thêm cho bưu tá. Nếu từ chối nhận hàng vì các lỗi nêu trên, Mayqueen sẽ gửi lại sản phẩm mới cho quý khách theo **Bước 4 - Chính sách đổi trả và hoàn tiền**.",
               "You can still inspect the parcel as described above and pay nothing more to the courier. If you refuse delivery for any of the faults above, Mayqueen will send you a new product under **Step 4 of the Return & Refund Policy**.",
@@ -373,67 +370,69 @@ export const policies = [
           },
         ],
       },
-      // ── BỔ SUNG: mục 3.3 – 3.4 cho hình thức chuyển khoản ngân hàng (không có trong tài liệu gốc) ──
+      // ── BỔ SUNG: mục 3.3 – 3.4 cho hình thức thanh toán online qua VNPay (không có trong tài liệu gốc) ──
       {
-        title: t("3.3. Thanh toán bằng chuyển khoản ngân hàng", "3.3. Paying by bank transfer"),
+        title: t("3.3. Thanh toán online qua cổng VNPay", "3.3. Paying online with VNPay"),
         text: t(
-          "Khi chọn **Chuyển khoản ngân hàng (quét mã QR)** tại bước đặt hàng, mã VietQR hiển thị ngay — quét bằng ứng dụng của bất kỳ ngân hàng nào tại Việt Nam, số tiền và nội dung chuyển khoản đã được điền sẵn. Đơn hàng chuyển khoản trước được **miễn phí vận chuyển** với mọi giá trị đơn hàng.",
-          "When you choose **Bank transfer (QR code)** at checkout, a VietQR code appears straight away — scan it with any Vietnamese banking app; the amount and transfer note are filled in for you. Orders paid by bank transfer in advance ship **free**, whatever the order value.",
+          "Khi chọn **Thanh toán online qua VNPay** tại bước đặt hàng, quý khách được chuyển sang trang thanh toán bảo mật của VNPay (Công ty Cổ phần Giải pháp Thanh toán Việt Nam — đơn vị trung gian thanh toán được Ngân hàng Nhà nước cấp phép). Đơn hàng trả trước được **miễn phí vận chuyển** với mọi giá trị đơn hàng.",
+          "When you choose **Pay online with VNPay** at checkout, you're taken to VNPay's secure payment page (VNPay is a payment intermediary licensed by the State Bank of Vietnam). Prepaid orders ship **free**, whatever the order value.",
         ),
         items: [
           {
-            label: t("Ngân hàng", "Bank"),
-            text: t(siteConfig.bank.fullName, siteConfig.bank.fullName),
-          },
-          {
-            label: t("Số tài khoản", "Account number"),
-            text: t(siteConfig.bank.accountNo, siteConfig.bank.accountNo),
-          },
-          {
-            label: t("Chủ tài khoản", "Account holder"),
-            text: t(siteConfig.bank.accountName, siteConfig.bank.accountName),
-          },
-          {
-            label: t("Nội dung chuyển khoản", "Transfer note"),
+            label: t("Hình thức hỗ trợ", "Supported methods"),
             text: t(
-              "Mã đơn hàng (VD: MQ7K3P9X) — hiển thị tại bước thanh toán và đã điền sẵn trong mã QR. Vui lòng giữ nguyên nội dung để đơn hàng được xác nhận nhanh nhất.",
-              "Your order ID (e.g. MQ7K3P9X) — shown at checkout and pre-filled in the QR code. Please keep it unchanged so we can confirm your order quickly.",
+              "Quét mã VNPAY-QR bằng ứng dụng ngân hàng / ví điện tử, thẻ ATM nội địa có Internet Banking, thẻ quốc tế Visa / Mastercard / JCB.",
+              "Scan the VNPAY-QR code with your banking / e-wallet app, domestic ATM cards with Internet Banking, or Visa / Mastercard / JCB cards.",
+            ),
+          },
+          {
+            label: t("Thời hạn thanh toán", "Payment window"),
+            text: t(
+              "Quý khách có 15 phút để hoàn tất thanh toán trên trang VNPay. Nếu chưa thanh toán xong, quý khách có thể thanh toán lại tại trang Tra cứu đơn hàng; đơn chưa thanh toán sẽ tự hủy sau 24 giờ.",
+              "You have 15 minutes to complete payment on VNPay. If it doesn't go through, you can pay again from the Track Order page; unpaid orders are cancelled automatically after 24 hours.",
+            ),
+          },
+          {
+            label: t("Bảo mật", "Security"),
+            text: t(
+              "Thông tin thẻ / tài khoản được nhập trực tiếp trên hệ thống của VNPay và ngân hàng. Mayqueen KHÔNG nhận và KHÔNG lưu trữ thông tin thẻ của quý khách.",
+              "Card / account details are entered directly on VNPay's and your bank's systems. Mayqueen never receives or stores your card details.",
             ),
           },
           {
             label: t("Cảnh báo giả mạo", "Fraud warning"),
             text: t(
-              `Mayqueen chỉ nhận chuyển khoản vào tài khoản doanh nghiệp nêu trên và KHÔNG yêu cầu chuyển khoản vào tài khoản cá nhân qua tin nhắn, cuộc gọi hay mạng xã hội. Nếu nhận được yêu cầu như vậy, vui lòng gọi ngay Hotline ${siteConfig.phone} để xác minh.`,
-              `Mayqueen only accepts transfers to the company account above and will NEVER ask you to pay into a personal account via message, call or social media. If you receive such a request, please call our Hotline ${siteConfig.phone} to verify.`,
+              `Mayqueen chỉ nhận thanh toán online qua cổng VNPay tại bước đặt hàng trên website và KHÔNG yêu cầu chuyển khoản vào tài khoản cá nhân qua tin nhắn, cuộc gọi hay mạng xã hội. Nếu nhận được yêu cầu như vậy, vui lòng gọi ngay Hotline ${siteConfig.phone} để xác minh.`,
+              `Mayqueen only accepts online payment through the VNPay gateway at checkout on this website and will NEVER ask you to pay into a personal account via message, call or social media. If you receive such a request, please call our Hotline ${siteConfig.phone} to verify.`,
             ),
           },
         ],
       },
       {
         title: t(
-          "3.4. Xác nhận thanh toán và hoàn tiền đơn chuyển khoản",
+          "3.4. Xác nhận thanh toán và hoàn tiền đơn trả trước",
           "3.4. Payment confirmation and refunds for prepaid orders",
         ),
         items: [
           {
-            label: t("Hoàn tất đơn hàng", "Completing your order"),
+            label: t("Xác nhận tự động", "Automatic confirmation"),
             text: t(
-              "Sau khi chuyển khoản thành công, quý khách bấm “Xác nhận đã thanh toán” để gửi đơn hàng.",
-              "Once your transfer has gone through, press “I've paid” to submit your order.",
+              `Kết quả thanh toán được VNPay xác nhận tự động ngay sau giao dịch — quý khách thấy kết quả khi được chuyển về website và có thể xem lại bất cứ lúc nào tại trang Tra cứu đơn hàng (mã đơn + số điện thoại). Chuyên viên sẽ gọi xác nhận giao hàng trong giờ làm việc (${siteConfig.hours.vi}).`,
+              `VNPay confirms your payment automatically right after the transaction — you see the result when you're brought back to the website and can check it anytime on the Track Order page (order ID + phone number). We'll call to arrange delivery during business hours (${siteConfig.hours.en}).`,
             ),
           },
           {
-            label: t("Đối soát", "Verification"),
+            label: t("Hoàn tiền", "Refunds"),
             text: t(
-              `Mayqueen đối chiếu sao kê, xác nhận đã nhận tiền và gọi điện xác nhận đơn trong giờ làm việc (${siteConfig.hours.vi}). Quý khách theo dõi trạng thái thanh toán tại trang Tra cứu đơn hàng bằng mã đơn và số điện thoại đặt hàng.`,
-              `Mayqueen checks the bank statement, confirms receipt and calls you to confirm the order during business hours (${siteConfig.hours.en}). You can follow the payment status on the Track Order page using your order ID and phone number.`,
+              "Đơn đã thanh toán bị hủy hoặc đủ điều kiện hoàn tiền theo Chính sách đổi trả sẽ được hoàn qua VNPay về đúng thẻ / tài khoản đã thanh toán. Thời gian tiền về tài khoản tùy ngân hàng phát hành (thường 3–15 ngày làm việc).",
+              "Paid orders that are cancelled or qualify for a refund under our Return Policy are refunded through VNPay to the same card / account. Timing depends on your issuing bank (usually 3–15 working days).",
             ),
           },
           {
-            label: t("Chuyển sai số tiền hoặc nội dung", "Wrong amount or note"),
+            label: t("Bị trừ tiền nhưng đơn chưa cập nhật", "Charged but order not updated"),
             text: t(
-              `Vui lòng liên hệ Hotline ${siteConfig.phone} kèm ảnh chụp giao dịch để Mayqueen đối soát và hướng dẫn xử lý trước khi giao hàng.`,
-              `Please call our Hotline ${siteConfig.phone} with a screenshot of the transaction so Mayqueen can reconcile it and advise you before delivery.`,
+              `Trường hợp hiếm gặp tài khoản đã bị trừ tiền nhưng đơn hàng chưa hiển thị "Đã thanh toán" sau 30 phút, vui lòng liên hệ Hotline ${siteConfig.phone} kèm mã đơn hàng để Mayqueen tra soát với VNPay.`,
+              `In the rare case that you were charged but your order doesn't show "Paid" after 30 minutes, please call our Hotline ${siteConfig.phone} with your order ID so Mayqueen can check with VNPay.`,
             ),
           },
         ],

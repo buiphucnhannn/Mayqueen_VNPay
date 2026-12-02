@@ -1,23 +1,25 @@
 import { randomBytes } from "node:crypto";
 import { env } from "../config/env.js";
-import { orderRepository } from "../repositories/order.repository.js";
+import { logger } from "../config/logger.js";
+import { AWAITING_VNPAY, orderRepository } from "../repositories/order.repository.js";
 import { productRepository } from "../repositories/product.repository.js";
 import { notifyService } from "./notify.service.js";
 import {
   PAYMENT,
-  bankAccount,
-  bankTransferInfo,
+  canPayOnline,
   isPaid,
+  newAttempt,
+  paymentLinkFor,
+  paymentStatusOf,
+  reconcile,
   shippingFeeFor,
-  signPaymentRef,
-  verifyPaymentRef,
+  vnpayUnavailable,
 } from "./payment.service.js";
 import { ApiError } from "../utils/ApiError.js";
 import { buildPageMeta } from "../utils/pagination.js";
 import { searchRegex } from "../utils/search.js";
 import { assertNotStale } from "../utils/stale.js";
 import { toDTO } from "../utils/serialize.js";
-import { unitsFromProducts } from "../utils/pack.js";
 
 /** Mã đơn ngắn, dễ đọc qua điện thoại: MQ + 6 ký tự (bỏ 0/O/1/I dễ nhầm) */
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -36,26 +38,46 @@ async function uniqueCode() {
 
 const pick = (localized, lang) => localized?.[lang] || localized?.vi || "";
 
-/** Kết quả trả khách sau khi đặt (cả khi gửi lại trùng): mã đơn, tổng, hình thức + thông tin chuyển khoản */
+/**
+ * Kết quả trả khách sau khi đặt (cả khi gửi lại trùng): mã đơn, tổng, hình thức thanh toán.
+ * Đơn VNPay chưa trả tiền → kèm paymentUrl (link VNPay đã ký) để trình duyệt chuyển sang cổng thanh toán.
+ */
 const placedResult = (order, extra = {}) => ({
   orderId: order.code,
   total: order.total,
   paymentMethod: order.paymentMethod ?? PAYMENT.COD,
-  paymentStatus: order.paymentStatus ?? "unpaid",
-  paymentClaimed: Boolean(order.paymentClaimedAt), // khách đã bấm "Xác nhận đã thanh toán"
-  payment: bankTransferInfo(order),
+  paymentStatus: paymentStatusOf(order),
+  orderStatus: order.status ?? "pending",
+  ...(order.paymentMethod === PAYMENT.VNPAY && { paymentUrl: paymentLinkFor(order) }),
   ...extra,
 });
 
-const bankUnavailable = () =>
-  new ApiError(422, "Hình thức chuyển khoản tạm thời chưa hỗ trợ", {
-    code: "PAYMENT_METHOD_UNAVAILABLE",
-    details: [{ field: "body.paymentMethod" }],
-  });
-
-/** Đơn chuyển khoản còn cần khách trả tiền → hiện lại QR khi khách tra cứu */
-const awaitingTransfer = (order) =>
-  order.paymentMethod === PAYMENT.BANK && !isPaid(order) && order.status !== "cancelled";
+/** Giao dịch VNPay trả cho admin: bỏ link thanh toán đã ký (không cần, không để lộ) */
+const ATTEMPT_FIELDS = [
+  "txnRef",
+  "amount",
+  "expireAt",
+  "status",
+  "responseCode",
+  "transactionStatus",
+  "transactionNo",
+  "bankCode",
+  "bankTranNo",
+  "cardType",
+  "payDate",
+  "createdAt",
+];
+function adminDTO(order) {
+  const dto = toDTO(order);
+  if (dto?.vnpay)
+    dto.vnpay = {
+      ...dto.vnpay,
+      attempts: (dto.vnpay.attempts ?? []).map((a) =>
+        Object.fromEntries(ATTEMPT_FIELDS.map((k) => [k, a[k]])),
+      ),
+    };
+  return dto;
+}
 
 /**
  * Đơn đặt TRƯỚC khi có trường optionNote (thành phần gói) → lấy từ gói hiện tại của sản phẩm để hiển thị
@@ -81,55 +103,36 @@ async function withOptionNotes(orders) {
 
 export const orderService = {
   /**
-   * Khách chọn "Chuyển khoản" ở trang thanh toán → cấp trước 1 mã đơn chưa dùng + chữ ký (paymentRef) + tài khoản
-   * nhận tiền. Trang thanh toán dựng QR ngay (nội dung = mã này, số tiền = tổng đang thấy); khách bấm
-   * "Xác nhận đã thanh toán" → create() dùng đúng mã này cho đơn. Không ghi gì vào DB (mã chưa dùng thì bỏ).
-   */
-  async reserveTransfer() {
-    if (!env.bank.enabled) throw bankUnavailable();
-    const code = await uniqueCode();
-    return { code, paymentRef: signPaymentRef(code), ...bankAccount() };
-  },
-
-  /**
    * Tạo đơn: GIÁ LUÔN TÍNH LẠI từ DB (không tin giá gửi từ trình duyệt),
    * gộp các dòng trùng sản phẩm + gói, áp phí ship theo hình thức thanh toán
-   * (chuyển khoản trước → miễn phí vận chuyển; COD → miễn phí khi đủ ngưỡng).
+   * (VNPay trả trước → miễn phí vận chuyển; COD → miễn phí khi đủ ngưỡng).
+   * VNPay: tạo luôn link thanh toán (lần 1) trong cùng 1 lần ghi DB → trả paymentUrl để chuyển sang VNPay.
    */
   async create({
     customer,
     items,
     lang,
     paymentMethod = PAYMENT.COD,
-    paymentRef,
     consent,
     idempotencyKey,
     expectedTotal,
+    replaceOrderId,
     suspected = false,
+    client = {},
   }) {
-    // Gửi lại cùng 1 lần đặt (mạng chập chờn: đơn đã lưu nhưng khách không nhận được phản hồi) → trả đơn cũ
+    // Gửi lại cùng 1 lần đặt → trả đơn cũ, KHÔNG tạo đơn thứ 2. Gồm cả: mạng chập chờn (đơn đã lưu nhưng khách
+    // không nhận được phản hồi) và khách vào VNPay rồi quay lại bấm thanh toán tiếp với giỏ hàng y hệt (trình duyệt
+    // gửi lại đúng mã này) → website xin link VNPay mới cho CHÍNH đơn đó.
     if (idempotencyKey) {
       const existing = await orderRepository.findByIdempotencyKey(idempotencyKey);
-      if (existing) return placedResult(existing, { duplicate: true });
+      // Đơn cũ đã hủy (quá hạn chưa thanh toán) → nhả mã để tạo đơn mới bình thường
+      if (existing?.status === "cancelled" && !isPaid(existing))
+        await orderRepository.releaseIdempotencyKey(existing._id);
+      else if (existing) return placedResult(existing, { duplicate: true });
     }
 
-    // Chuyển khoản: mã đơn = mã đã cấp trước (nội dung trên QR khách vừa chuyển) — phải đúng chữ ký server
-    let transferCode = null;
-    if (paymentMethod === PAYMENT.BANK) {
-      // Chưa cấu hình tài khoản nhận tiền (BANK_ACCOUNT_NO rỗng) → không nhận đơn chuyển khoản
-      if (!env.bank.enabled) throw bankUnavailable();
-      transferCode = verifyPaymentRef(paymentRef);
-      if (!transferCode)
-        throw new ApiError(422, "Mã thanh toán không hợp lệ, vui lòng tải lại trang", {
-          code: "PAYMENT_REF_INVALID",
-          details: [{ field: "body.paymentRef" }],
-        });
-      // mã đã thuộc về 1 đơn khác (đặt lần 2 bằng mã cũ) → website lấy mã mới cho khách
-      if (await orderRepository.codeExists(transferCode))
-        throw new ApiError(409, "Mã thanh toán đã được dùng cho đơn khác", {
-          code: "PAYMENT_REF_USED",
-        });
-    }
+    // Chưa cấu hình VNPay (VNPAY_TMN_CODE / VNPAY_HASH_SECRET trống) → không nhận đơn VNPay
+    if (paymentMethod === PAYMENT.VNPAY && !env.vnpay.enabled) throw vnpayUnavailable();
 
     const products = await productRepository.findActiveBySlugs([
       ...new Set(items.map((i) => i.slug)),
@@ -172,25 +175,33 @@ export const orderService = {
     const total = subtotal + shippingFee;
 
     // Giá vừa đổi (admin sửa giá khi khách đang ở trang thanh toán) → KHÔNG tự tạo đơn với số tiền khác số khách
-    // đã thấy (thu COD sai kỳ vọng). Báo tổng mới, website tải lại giá để khách xác nhận lại.
+    // đã thấy. Báo tổng mới, website tải lại giá để khách xác nhận lại.
     if (expectedTotal !== undefined && expectedTotal !== total)
       throw new ApiError(409, "Giá sản phẩm vừa được cập nhật", {
         code: "PRICE_CHANGED",
         details: { subtotal, shippingFee, total },
       });
 
+    const code = await uniqueCode();
+    const vnpay =
+      paymentMethod === PAYMENT.VNPAY
+        ? newAttempt({ code, total }, { attemptNo: 1, ip: client.ip, lang, origin: client.origin })
+        : null;
+
     let order;
     try {
       order = await orderRepository.create({
-        code: transferCode ?? (await uniqueCode()),
+        code,
         customer,
         lines,
         subtotal,
         shippingFee,
         total,
         paymentMethod,
-        // đơn chuyển khoản chỉ được gửi khi khách bấm "Xác nhận đã thanh toán" → ghi nhận lúc khách báo đã chuyển
-        ...(transferCode && { paymentClaimedAt: new Date() }),
+        ...(vnpay && {
+          paymentStatus: "pending",
+          vnpay: { txnRef: vnpay.txnRef, expireAt: vnpay.expireAt, attempts: [vnpay] },
+        }),
         lang,
         ...(consent && { consent }),
         ...(idempotencyKey && { idempotencyKey }),
@@ -204,29 +215,36 @@ export const orderService = {
         const existing = await orderRepository.findByIdempotencyKey(idempotencyKey);
         if (existing) return placedResult(existing, { duplicate: true });
       }
-      // 2 đơn khác nhau cùng dùng 1 mã chuyển khoản, chạy song song → đơn sau báo mã đã dùng
-      if (err?.code === 11000 && transferCode && err.keyPattern?.code)
-        throw new ApiError(409, "Mã thanh toán đã được dùng cho đơn khác", {
-          code: "PAYMENT_REF_USED",
-        });
       throw err;
     }
 
     const saved = order.toObject ? order.toObject() : order;
-    // Email cho admin (chạy nền, không làm chậm khách): kèm đơn vị kho để in "Tổng cần chuẩn bị" (lọ / hộp).
-    // Đọc sản phẩm lỗi → vẫn gửi email, tổng kết chỉ thiếu chữ đơn vị.
-    productRepository
-      .findPackUnitsSource()
-      .then(unitsFromProducts)
-      .catch(() => ({}))
-      .then((units) => notifyService.newOrder(saved, { units }));
+    // Khách đổi giỏ hàng / thông tin / hình thức thanh toán rồi đặt lại → đơn VNPay CHƯA trả tiền trước đó của chính
+    // khách (cùng SĐT) bị thay thế → hủy luôn, admin không thấy đơn rác. Đã trả tiền / admin đã xử lý → giữ nguyên.
+    if (replaceOrderId && replaceOrderId !== saved.code)
+      orderRepository
+        .cancelReplaced(replaceOrderId, customer.phone, saved.code)
+        .catch((err) =>
+          logger.warn({ err: err.message }, "[order] không hủy được đơn bị thay thế"),
+        );
+    // COD: báo admin ngay. VNPay: CHỈ báo khi VNPay xác nhận đã trả tiền (payment.service.js) — đơn chưa trả tiền
+    // không cần ai xử lý, quá hạn sẽ tự hủy.
+    if (paymentMethod !== PAYMENT.VNPAY) notifyService.newOrder(saved);
     return placedResult(saved);
   },
 
   /** Khách tra cứu đơn bằng mã + SĐT (không lộ đơn của người khác) */
   async track(code, phone) {
-    const order = await orderRepository.findByCode(code.toUpperCase());
+    let order = await orderRepository.findByCode(code.toUpperCase());
     if (!order || order.customer.phone !== phone) throw ApiError.notFound("Order not found");
+    // Link VNPay đã hết hạn mà vẫn "chờ" (IPN chưa tới) → hỏi VNPay để khách thấy đúng trạng thái
+    const latest = order.vnpay?.attempts?.at(-1);
+    if (
+      order.paymentStatus === "pending" &&
+      latest?.status === "pending" &&
+      Date.now() > new Date(latest.expireAt).getTime()
+    )
+      order = await reconcile(order).catch(() => order);
     await withOptionNotes(order);
     const { code: orderId, status, lines, subtotal, shippingFee, total, createdAt } = order;
     return {
@@ -238,10 +256,9 @@ export const orderService = {
       total,
       createdAt,
       paymentMethod: order.paymentMethod ?? PAYMENT.COD,
-      paymentStatus: order.paymentStatus ?? "unpaid",
-      paymentClaimed: Boolean(order.paymentClaimedAt),
-      // chỉ gửi QR / số tài khoản khi khách còn phải chuyển khoản
-      payment: awaitingTransfer(order) ? bankTransferInfo(order) : null,
+      paymentStatus: paymentStatusOf(order),
+      paidAt: order.paidAt ?? null,
+      canRetry: canPayOnline(order), // hiện nút "Thanh toán lại qua VNPay"
     };
   },
 
@@ -249,13 +266,10 @@ export const orderService = {
     const rx = q && searchRegex(q);
     const paymentFilter = {
       cod: { paymentMethod: PAYMENT.COD },
-      bank_transfer: { paymentMethod: PAYMENT.BANK },
-      // khớp con số "chờ nhận tiền" ở stats(): không tính đơn đã hủy
-      awaiting: {
-        paymentMethod: PAYMENT.BANK,
-        paymentStatus: { $ne: "paid" },
-        status: { $ne: "cancelled" },
-      },
+      vnpay: { paymentMethod: PAYMENT.VNPAY },
+      bank_transfer: { paymentMethod: PAYMENT.BANK_LEGACY },
+      // khớp con số "chưa thanh toán" ở stats(): không tính đơn đã hủy
+      awaiting: AWAITING_VNPAY,
       paid: { paymentStatus: "paid" },
     }[payment];
     // $and: điều kiện trạng thái của bộ lọc thanh toán không ghi đè tab trạng thái đang chọn
@@ -266,7 +280,10 @@ export const orderService = {
     ].filter(Boolean);
     const filter = conds.length ? { $and: conds } : {};
     const { items, total } = await orderRepository.paginate(filter, pagination);
-    return { items: toDTO(await withOptionNotes(items)), meta: buildPageMeta(pagination, total) };
+    return {
+      items: adminDTO(await withOptionNotes(items)),
+      meta: buildPageMeta(pagination, total),
+    };
   },
 
   /** Số đơn theo trạng thái (tab lọc + tổng quan) */
@@ -282,23 +299,41 @@ export const orderService = {
   async getById(id) {
     const order = await orderRepository.findById(id);
     if (!order) throw ApiError.notFound("Order not found");
-    return toDTO(await withOptionNotes(order));
+    return adminDTO(await withOptionNotes(order));
   },
 
+  /** Admin đổi trạng thái giao hàng / ghi chú. Trạng thái TIỀN chỉ VNPay xác nhận — không sửa tay. */
   async update(id, { expectedUpdatedAt, ...changes }) {
-    if (expectedUpdatedAt || changes.paymentStatus) {
+    if (expectedUpdatedAt) {
       const current = await orderRepository.findById(id);
       if (!current) throw ApiError.notFound("Order not found");
-      if (expectedUpdatedAt) assertNotStale(current, expectedUpdatedAt);
-      // COD thu tiền khi giao (qua đơn vị vận chuyển) → chỉ đơn chuyển khoản mới xác nhận nhận tiền ở đây
-      if (changes.paymentStatus && current.paymentMethod !== PAYMENT.BANK)
-        throw new ApiError(422, "Chỉ xác nhận thanh toán cho đơn chuyển khoản", {
-          code: "NOT_BANK_TRANSFER",
-        });
+      assertNotStale(current, expectedUpdatedAt);
     }
     const order = await orderRepository.updateAdmin(id, changes);
     if (!order) throw ApiError.notFound("Order not found");
-    return toDTO(await withOptionNotes(order));
+    return adminDTO(await withOptionNotes(order));
+  },
+
+  /**
+   * Admin bấm "Kiểm tra lại với VNPay": hỏi VNPay kết quả lần thanh toán mới nhất và cập nhật đơn theo đúng dữ
+   * liệu VNPay trả về (KHÔNG phải duyệt tay — admin không tự đặt được "đã thanh toán").
+   */
+  async syncVnpay(id) {
+    if (!env.vnpay.enabled) throw vnpayUnavailable();
+    const order = await orderRepository.findById(id);
+    if (!order) throw ApiError.notFound("Order not found");
+    if (order.paymentMethod !== PAYMENT.VNPAY || !order.vnpay?.attempts?.length)
+      throw new ApiError(422, "Đơn này không thanh toán qua VNPay", { code: "NOT_VNPAY_ORDER" });
+    let updated;
+    try {
+      updated = await reconcile(order, { source: "admin_sync" });
+    } catch (err) {
+      throw ApiError.unavailable(
+        `Không hỏi được VNPay lúc này (${err.message}) — thử lại sau ít phút`,
+        "VNPAY_UNREACHABLE",
+      );
+    }
+    return adminDTO(await withOptionNotes(updated));
   },
 
   /**

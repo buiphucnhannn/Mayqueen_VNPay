@@ -21,6 +21,13 @@ const csv = z
       .filter(Boolean),
   );
 
+/** URL https; trống → giá trị mặc định */
+const urlOr = (fallback) =>
+  z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : (v?.trim?.() ?? v)),
+    z.url({ protocol: /^https$/ }).default(fallback),
+  );
+
 const schema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -66,28 +73,37 @@ const schema = z
     FREE_SHIP_THRESHOLD: z.coerce.number().int().nonnegative().default(500000),
     SHIPPING_FEE: z.coerce.number().int().nonnegative().default(30000),
 
-    // ----- Chuyển khoản ngân hàng (mã VietQR: khách quét → app ngân hàng tự điền số tiền + nội dung = mã đơn) -----
-    // Mặc định = tài khoản công ty. Đặt BANK_ACCOUNT_NO rỗng → tắt hình thức chuyển khoản.
-    BANK_BIN: z
+    // ----- Cổng thanh toán VNPay (API 2.1.0) — xem HUONG-DAN-VNPAY.md -----
+    // Trống TMN_CODE / HASH_SECRET → tắt VNPay (trang thanh toán chỉ còn COD, không lỗi).
+    VNPAY_TMN_CODE: z
       .string()
       .trim()
-      .regex(/^\d{6}$/, "must be the 6-digit NAPAS bank BIN")
-      .default("970407"),
-    BANK_NAME: z.string().trim().default("Techcombank"),
-    BANK_ACCOUNT_NO: z
-      .string()
-      .trim()
-      .regex(/^[0-9A-Za-z]{0,19}$/, "letters/digits only, max 19")
-      .default("315868"),
-    BANK_ACCOUNT_NAME: z
-      .string()
-      .trim()
-      .default("CONG TY TNHH DAU TU THUONG MAI VA DICH VU BOT VIET NAM"),
+      .regex(/^[0-9A-Za-z]{0,20}$/, "letters/digits only")
+      .default(""),
+    VNPAY_HASH_SECRET: z.string().trim().default(""),
+    // để trống = sandbox (chuỗi rỗng trong .env coi như không đặt)
+    VNPAY_PAYMENT_URL: urlOr("https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"),
+    VNPAY_API_URL: urlOr("https://sandbox.vnpayment.vn/merchant_webapi/api/transaction"),
+    // Tên miền website mà VNPay trả khách về sau khi thanh toán (nhiều tên miền: cách nhau dấu phẩy).
+    // Trống → dùng PUBLIC_SITE_URL. Máy dev tự nhận http://localhost:<cổng> nên không cần khai.
+    VNPAY_RETURN_ORIGINS: csv,
+    // Khách có bao nhiêu phút để hoàn tất thanh toán trên trang VNPay (vnp_ExpireDate)
+    VNPAY_EXPIRE_MINUTES: z.coerce.number().int().min(5).max(60).default(15),
+    // Đơn VNPay chưa thanh toán sau bấy nhiêu giờ → tự hủy (khách vẫn "Thanh toán lại" được trước thời hạn này)
+    VNPAY_UNPAID_CANCEL_HOURS: z.coerce.number().int().min(1).max(720).default(24),
+    // IP máy chủ gửi kèm API truy vấn giao dịch (querydr). Chỉ để VNPay ghi log, để mặc định cũng được.
+    VNPAY_SERVER_IP: z.string().trim().default("127.0.0.1"),
   })
   .superRefine((e, ctx) => {
-    if (e.NODE_ENV !== "production") return;
     const need = (cond, path, message) =>
       !cond && ctx.addIssue({ code: "custom", path: [path], message });
+    // VNPay (mọi môi trường): phải có đủ cả 2 — điền thiếu 1 thì báo ngay lúc khởi động, không im lặng tắt VNPay
+    need(
+      Boolean(e.VNPAY_TMN_CODE) === Boolean(e.VNPAY_HASH_SECRET),
+      "VNPAY_HASH_SECRET",
+      "VNPAY_TMN_CODE and VNPAY_HASH_SECRET must be set together",
+    );
+    if (e.NODE_ENV !== "production") return;
     need(
       e.JWT_ACCESS_SECRET.length >= 32,
       "JWT_ACCESS_SECRET",
@@ -105,6 +121,9 @@ const schema = z
     );
     need(e.ADMIN_ID, "ADMIN_ID", "is required in production");
     need(e.ADMIN_PASSWORD.length >= 12, "ADMIN_PASSWORD", "must be >= 12 chars in production");
+    // VNPay chỉ gọi IPN / trả khách về địa chỉ https công khai
+    for (const origin of e.VNPAY_RETURN_ORIGINS)
+      need(/^https:\/\//.test(origin), "VNPAY_RETURN_ORIGINS", `must be https: ${origin}`);
   });
 
 const parsed = schema.safeParse(process.env);
@@ -145,12 +164,23 @@ export const env = Object.freeze({
   cookieSecure: e.COOKIE_SECURE ? e.COOKIE_SECURE === "true" : e.NODE_ENV === "production",
   admin: { id: e.ADMIN_ID, password: e.ADMIN_PASSWORD, name: e.ADMIN_NAME },
   order: { freeShipThreshold: e.FREE_SHIP_THRESHOLD, shippingFee: e.SHIPPING_FEE },
-  bank: {
-    bin: e.BANK_BIN,
-    name: e.BANK_NAME,
-    accountNo: e.BANK_ACCOUNT_NO,
-    accountName: e.BANK_ACCOUNT_NAME,
-    enabled: Boolean(e.BANK_ACCOUNT_NO),
+  vnpay: {
+    tmnCode: e.VNPAY_TMN_CODE,
+    hashSecret: e.VNPAY_HASH_SECRET,
+    paymentUrl: e.VNPAY_PAYMENT_URL,
+    apiUrl: e.VNPAY_API_URL,
+    sandbox: /sandbox\.vnpayment\.vn/.test(e.VNPAY_PAYMENT_URL),
+    returnOrigins: [
+      ...new Set(
+        (e.VNPAY_RETURN_ORIGINS.length ? e.VNPAY_RETURN_ORIGINS : [e.PUBLIC_SITE_URL])
+          .map((u) => (u || "").replace(/\/+$/, ""))
+          .filter(Boolean),
+      ),
+    ],
+    expireMinutes: e.VNPAY_EXPIRE_MINUTES,
+    unpaidCancelHours: e.VNPAY_UNPAID_CANCEL_HOURS,
+    serverIp: e.VNPAY_SERVER_IP,
+    enabled: Boolean(e.VNPAY_TMN_CODE && e.VNPAY_HASH_SECRET),
   },
   mail: {
     resendKey: e.RESEND_API_KEY,

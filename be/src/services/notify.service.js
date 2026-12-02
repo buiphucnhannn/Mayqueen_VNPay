@@ -1,6 +1,8 @@
 import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
-import { leadEmail, orderEmail } from "../emails/templates.js";
+import { leadEmail, orderEmail, paymentAlertEmail } from "../emails/templates.js";
+import { productRepository } from "../repositories/product.repository.js";
+import { unitsFromProducts } from "../utils/pack.js";
 
 /**
  * Thông báo cho admin qua email (Resend API — gửi qua HTTPS cổng 443).
@@ -48,7 +50,7 @@ export async function sendMail({ subject, html, text, idempotencyKey, to = env.m
   }
 }
 
-/** Gửi nền, không chặn request; lỗi chỉ ghi log */
+/** Gửi nền, không chặn request; lỗi chỉ ghi log. build có thể là hàm async. */
 function sendLater(kind, ref, build, { key = `${kind}-${ref}`, onSent } = {}) {
   if (!env.mail.enabled) {
     logger.info(
@@ -59,7 +61,7 @@ function sendLater(kind, ref, build, { key = `${kind}-${ref}`, onSent } = {}) {
   }
   setImmediate(async () => {
     try {
-      const mail = build();
+      const mail = await build();
       const { id } = await sendMail({ ...mail, idempotencyKey: key });
       logger.info({ event: "notify.sent", kind, ref, id }, `[notify] đã gửi email ${kind} ${ref}`);
       await onSent?.();
@@ -72,10 +74,34 @@ function sendLater(kind, ref, build, { key = `${kind}-${ref}`, onSent } = {}) {
   });
 }
 
+/** Đơn vị kho (lọ / hộp) để email in "Tổng cần chuẩn bị". Lỗi đọc sản phẩm → {} (chỉ thiếu chữ đơn vị). */
+const packUnits = () =>
+  productRepository
+    .findPackUnitsSource()
+    .then(unitsFromProducts)
+    .catch(() => ({}));
+
 export const notifyService = {
-  /** order: bản ghi đơn vừa lưu (code, customer, lines, subtotal, shippingFee, total, createdAt) */
-  newOrder(order, { units = {} } = {}) {
-    sendLater("order", order.code, () => orderEmail(order, { siteUrl: env.mail.siteUrl, units }));
+  /**
+   * order: bản ghi đơn (code, customer, lines, subtotal, shippingFee, total, createdAt…).
+   * COD: gửi ngay khi đặt. VNPay: gửi khi VNPay xác nhận ĐÃ thanh toán (khóa riêng → không trùng email).
+   */
+  newOrder(order) {
+    sendLater(
+      "order",
+      order.code,
+      async () => orderEmail(order, { siteUrl: env.mail.siteUrl, units: await packUnits() }),
+      { key: `order-${order.code}${order.paymentStatus === "paid" ? "-paid" : ""}` },
+    );
+  },
+  /** Việc cần admin xử lý tay về tiền: khách trả 2 lần, tiền về sau khi đơn đã hủy… */
+  paymentAlert(order, message) {
+    sendLater(
+      "payment-alert",
+      order.code,
+      () => paymentAlertEmail(order, message, { siteUrl: env.mail.siteUrl }),
+      { key: `payment-alert-${order.code}-${Date.now()}` },
+    );
   },
   /**
    * lead: yêu cầu tư vấn vừa lưu / vừa được khách cập nhật (updated).

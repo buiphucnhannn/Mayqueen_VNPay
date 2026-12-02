@@ -15,16 +15,20 @@ export function formatPrice(value, lang = "vi") {
 }
 
 // vi: "12/10/2026" (cách ghi ngày quen thuộc ở VN, thay cho "12 thg 10, 2026") · en: "12 Oct 2026"
+// iso = NGÀY thuần "YYYY-MM-DD" (đã quy về ngày theo giờ VN ở lib/catalog.js). Đọc + in đều theo UTC → máy chủ
+// (UTC) và trình duyệt (múi giờ bất kỳ) ra CÙNG một ngày, không lệch ±1 ngày / không lỗi hydration.
 export function formatDate(iso, lang = "vi") {
-  const d = new Date(`${iso}T00:00:00`);
+  const d = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`);
   if (lang !== "en") {
     return new Intl.DateTimeFormat("vi-VN", {
+      timeZone: "UTC",
       day: "2-digit",
       month: "2-digit",
       year: "numeric",
     }).format(d);
   }
   return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "UTC",
     day: "2-digit",
     month: "short",
     year: "numeric",

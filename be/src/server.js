@@ -5,6 +5,7 @@ import { connectDatabase, disconnectDatabase } from "./config/database.js";
 import { env } from "./config/env.js";
 import { logger } from "./config/logger.js";
 import { mediaService } from "./services/media.service.js";
+import { startReconcileSchedule } from "./services/payment.service.js";
 import { printStartupBanner } from "./utils/banner.js";
 
 const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
@@ -14,6 +15,7 @@ async function bootstrap() {
   configureCloudinary();
   await connectDatabase();
   mediaService.startSchedule(); // dọn ảnh Cloudinary không còn dùng: sau 10 phút, rồi mỗi 24 giờ
+  startReconcileSchedule(); // VNPay: chốt giao dịch hết hạn + tự hủy đơn chưa thanh toán — mỗi 5 phút
 
   const server = createApp().listen(env.port, () =>
     // chờ log của pino (ghi bất đồng bộ) in xong rồi mới in khung thông tin

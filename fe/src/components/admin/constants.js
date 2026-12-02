@@ -10,26 +10,39 @@ export const ORDER_STATUS = {
 /** Hình thức thanh toán (khớp PAYMENT_METHODS ở be/src/models/order.model.js) */
 export const PAYMENT_METHOD = {
   cod: { label: "COD", full: "Thanh toán khi nhận hàng (COD)" },
-  bank_transfer: { label: "Chuyển khoản", full: "Chuyển khoản ngân hàng (VietQR)" },
+  vnpay: { label: "VNPay", full: "Thanh toán online qua VNPay" },
+  // hình thức của phiên bản cũ — chỉ còn để hiển thị đơn cũ
+  bank_transfer: { label: "Chuyển khoản (cũ)", full: "Chuyển khoản VietQR (phiên bản cũ)" },
 };
 
-/** Trạng thái nhận tiền của đơn chuyển khoản */
+/**
+ * Trạng thái tiền của đơn trả trước — khớp PAYMENT_STATUSES ở be/src/models/order.model.js.
+ * Do VNPay xác nhận tự động (IPN / truy vấn giao dịch), admin KHÔNG sửa tay.
+ */
 export const PAYMENT_STATUS = {
-  // khách đã bấm "Xác nhận đã thanh toán" ở trang thanh toán → admin kiểm tra sao kê rồi xác nhận
-  claimed: { label: "Chờ kiểm tra tiền", tone: "amber" },
-  // đơn cũ (trước luồng mới): khách chưa báo chuyển
-  unpaid: { label: "Chờ chuyển khoản", tone: "amber" },
+  pending: { label: "Chờ thanh toán", tone: "amber" },
+  failed: { label: "Chưa thanh toán", tone: "neutral" },
+  expired: { label: "Hết hạn TT", tone: "neutral" },
+  unpaid: { label: "Chưa thanh toán", tone: "amber" },
   paid: { label: "Đã thanh toán", tone: "green" },
+};
+
+/** 1 lần thanh toán VNPay (vnpay.attempts[].status) */
+export const VNPAY_ATTEMPT_STATUS = {
+  pending: { label: "Đang chờ", tone: "amber" },
+  paid: { label: "Thành công", tone: "green" },
+  failed: { label: "Không thành công", tone: "neutral" },
+  expired: { label: "Hết hạn", tone: "neutral" },
 };
 
 /** Bộ lọc thanh toán ở trang Đơn hàng (?payment=) — khớp listOrdersQuery ở be/src/validators/order.validator.js */
 export const PAYMENT_FILTERS = [
-  // nhãn ngắn, trùng chữ trên nhãn màu ở bảng ("Chờ chuyển khoản", "Đã thanh toán") → không bị cắt chữ
   { value: "", label: "Mọi thanh toán" },
   { value: "cod", label: "COD" },
-  { value: "bank_transfer", label: "Chuyển khoản" },
-  { value: "awaiting", label: "Chờ kiểm tra tiền" },
+  { value: "vnpay", label: "VNPay" },
+  { value: "awaiting", label: "VNPay chưa thanh toán" },
   { value: "paid", label: "Đã thanh toán" },
+  { value: "bank_transfer", label: "Chuyển khoản (cũ)" },
 ];
 
 export const LEAD_STATUS = {

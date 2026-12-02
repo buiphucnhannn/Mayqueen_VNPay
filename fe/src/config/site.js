@@ -40,14 +40,6 @@ export const siteConfig = {
   // đơn, chính sách khiếu nại, dữ liệu giờ mở cửa gửi Google). Hiện theo giờ hành chính: 08:00 – 17:00, Thứ 2 – Thứ 6.
   // (Tài liệu khách gửi chưa ghi giờ cụ thể — đổi theo giờ thực tế khi shop xác nhận.)
   hours: t("08:00 – 17:00, Thứ 2 – Thứ 6", "8 AM – 5 PM, Mon – Fri"),
-  // ---- Tài khoản nhận chuyển khoản (hiển thị ở Chính sách thanh toán) — GIỮ KHỚP với BANK_* ở backend
-  // (be/src/config/env.js: mã QR / số tài khoản trên trang thanh toán lấy từ backend)
-  bank: {
-    name: "Techcombank",
-    fullName: "Ngân hàng TMCP Kỹ Thương Việt Nam (Techcombank)",
-    accountNo: "315868",
-    accountName: "CONG TY TNHH DAU TU THUONG MAI VA DICH VU BOT VIET NAM",
-  },
   openingHours: {
     days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
     opens: "08:00",

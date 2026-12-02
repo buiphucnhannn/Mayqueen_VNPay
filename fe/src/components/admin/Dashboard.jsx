@@ -81,7 +81,7 @@ export default function Dashboard() {
         data &&
         `Tổng cộng ${data.orderStats.total} đơn${
           data.orderStats.awaitingPayment
-            ? ` · ${data.orderStats.awaitingPayment} chờ chuyển khoản`
+            ? ` · ${data.orderStats.awaitingPayment} chưa thanh toán VNPay`
             : ""
         }`,
       href: "/admin/don-hang",

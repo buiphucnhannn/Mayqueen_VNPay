@@ -19,7 +19,8 @@
     "mail:test": "node --env-file-if-exists=.env scripts/mail-test.js",
     "backup": "node scripts/backup.js",
     "backup:list": "node scripts/restore.js list",
-    "restore": "node scripts/restore.js"
+    "restore": "node scripts/restore.js",
+    "clone-data": "node --env-file-if-exists=.env scripts/clone-data.js"
   },
   "dependencies": {
     "cloudinary": "^2.11.0",

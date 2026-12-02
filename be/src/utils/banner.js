@@ -23,8 +23,9 @@ export function printStartupBanner({ name, version }) {
   // Production: log được lưu lại trên server → chỉ in 1 dòng trạng thái, không lộ host DB / tài khoản admin
   if (env.isProd) {
     const db = mongoose.connection.readyState === 1 ? "connected" : "disconnected";
+    const vnpay = env.vnpay.enabled ? (env.vnpay.sandbox ? "SANDBOX" : "live") : "off";
     process.stdout.write(
-      `${name} v${version} ready - port ${env.port}, db ${db}, admin ${adminConfigured() ? "on" : "off"}, uploads ${env.cloudinary.enabled ? "on" : "off"}\n`,
+      `${name} v${version} ready - port ${env.port}, db ${db}, admin ${adminConfigured() ? "on" : "off"}, uploads ${env.cloudinary.enabled ? "on" : "off"}, vnpay ${vnpay}\n`,
     );
     return;
   }
@@ -47,6 +48,12 @@ export function printStartupBanner({ name, version }) {
       env.cloudinary.enabled
         ? `${paint("green", "configured")} ${paint("dim", env.cloudinary.cloudName)}`
         : paint("yellow", "not configured (uploads disabled)"),
+    ],
+    [
+      "VNPay",
+      env.vnpay.enabled
+        ? `${paint(env.vnpay.sandbox ? "yellow" : "green", env.vnpay.sandbox ? "sandbox" : "LIVE")} ${paint("dim", `tmn ${env.vnpay.tmnCode} · return → ${env.vnpay.returnOrigins[0] ?? "localhost"}`)}`
+        : paint("yellow", "off (VNPAY_TMN_CODE / VNPAY_HASH_SECRET)"),
     ],
     [
       "Email notify",

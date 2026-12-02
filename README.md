@@ -8,13 +8,15 @@ Website bán hàng D2C Mayqueen Slim · Yodetox Extra — gồm 2 phần độc 
 | [`be/`](be)     | Express 5 · MongoDB Atlas · Cloudinary         | `4000`   | [be/README.md](be/README.md) |
 | [`docs/`](docs) | Yêu cầu dự án, hồ sơ chứng nhận (không commit) |          |                              |
 
+Thanh toán online: **[HUONG-DAN-VNPAY.md](HUONG-DAN-VNPAY.md)** (đăng ký sandbox, lấy key, thẻ test, lên production, nhân bản dữ liệu test).
+
 ## Chạy nhanh
 
 ```bash
 npm run install:all          # cài fe + be
 
 cp fe/.env.example fe/.env.local
-cp be/.env.example be/.env   # điền MongoDB, Cloudinary, ADMIN_API_KEY
+cp be/.env.example be/.env   # điền MongoDB, Cloudinary, tài khoản admin, VNPay
 
 npm run dev:be               # http://localhost:4000/api/v1/health
 npm run dev:fe               # http://localhost:3000   (mở terminal khác)

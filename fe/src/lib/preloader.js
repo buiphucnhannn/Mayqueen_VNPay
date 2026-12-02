@@ -8,7 +8,9 @@ export const SKIP_PRELOADER_KEY = "mq-skip-preloader";
 // Màn chào chỉ dành cho lần VÀO WEB từ bên ngoài (Google, Facebook, gõ địa chỉ…). Đi từ chính site sang mà trình
 // duyệt tải lại cả trang — mở link chính sách ở tab mới (ô tick đồng ý), bấm VI / EN… — thì trang giới thiệu
 // (document.referrer) cùng tên miền → bỏ qua màn chào, khách đang dùng web không phải xem lại.
-export const skipPreloaderScript = `try{var d=document.documentElement,r=document.referrer;if(sessionStorage.getItem("${SKIP_PRELOADER_KEY}")){sessionStorage.removeItem("${SKIP_PRELOADER_KEY}");d.dataset.skipPreloader="1"}else if(r&&new URL(r).origin===location.origin){d.dataset.skipPreloader="1"}}catch(e){}`;
+// Trang kết quả VNPay (/thanh-toan/vnpay, /en/checkout/vnpay): khách vừa thanh toán xong, VNPay đưa về (referrer là
+// tên miền VNPay) → KHÔNG hiện màn chào, cho thấy kết quả ngay.
+export const skipPreloaderScript = `try{var d=document.documentElement,r=document.referrer;if(sessionStorage.getItem("${SKIP_PRELOADER_KEY}")){sessionStorage.removeItem("${SKIP_PRELOADER_KEY}");d.dataset.skipPreloader="1"}else if(/[/](thanh-toan|checkout)[/]vnpay[/]?$/.test(location.pathname)||(r&&new URL(r).origin===location.origin)){d.dataset.skipPreloader="1"}}catch(e){}`;
 
 /**
  * Tín hiệu "màn chào đã xong" → video đầu trang chỉ bắt đầu phát lúc này (trước đây video chạy ngầm phía sau

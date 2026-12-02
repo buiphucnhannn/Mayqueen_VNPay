@@ -145,8 +145,9 @@ export function orderEmail(order, { siteUrl = "", units = {} } = {}) {
         <tr><td style="height:10px;line-height:10px;font-size:0;">&nbsp;</td></tr>
       </table>`
     : "";
-  const transfer = order.paymentMethod === "bank_transfer";
-  const payLabel = transfer ? "Chuyển khoản ngân hàng (VietQR)" : "Thanh toán khi nhận hàng (COD)";
+  const vnpay = order.paymentMethod === "vnpay";
+  const paidAttempt = vnpay ? order.vnpay?.attempts?.find((a) => a.status === "paid") : null;
+  const payLabel = vnpay ? "Đã thanh toán qua VNPay" : "Thanh toán khi nhận hàng (COD)";
   const adminLink = siteUrl ? `${siteUrl}/admin/don-hang?q=${encodeURIComponent(order.code)}` : "";
   const items = order.lines
     .map(
@@ -186,17 +187,12 @@ export function orderEmail(order, { siteUrl = "", units = {} } = {}) {
       ${order.lang === "en" ? row("Ngôn ngữ", EN_PILL) : ""}
       ${row(
         "Thanh toán",
-        transfer
-          ? pill(
-              order.paymentClaimedAt
-                ? "Khách báo đã chuyển khoản — cần kiểm tra"
-                : "Chuyển khoản — chờ nhận tiền",
-              C.amber,
-              C.amberBg,
-            )
+        vnpay
+          ? pill("ĐÃ THANH TOÁN — VNPay", C.forest, C.sage50)
           : pill("COD — thu khi giao", C.forest, C.sage50),
       )}
-      ${transfer ? row("Nội dung CK", `<strong style="${NUM}font-weight:700;letter-spacing:1px;">${esc(order.code)}</strong>`) : ""}
+      ${paidAttempt?.transactionNo ? row("Mã GD VNPay", `<strong style="${NUM}font-weight:700;letter-spacing:1px;">${esc(paidAttempt.transactionNo)}</strong>${paidAttempt.bankCode ? ` · ${esc(paidAttempt.bankCode)}` : ""}`) : ""}
+      ${vnpay && order.paidAt ? row("Thanh toán lúc", esc(when(order.paidAt))) : ""}
     </table>
     ${order.adminNote ? `${sectionTitle("Lưu ý")}${noteBox(order.adminNote)}` : ""}
     ${c.note ? `${sectionTitle("Ghi chú của khách")}${noteBox(c.note)}` : ""}
@@ -214,16 +210,16 @@ export function orderEmail(order, { siteUrl = "", units = {} } = {}) {
 
     ${adminLink ? button(adminLink, "Mở đơn trong trang quản trị") : ""}
     <p style="margin:14px auto 0;max-width:460px;text-align:center;font-family:${SANS};font-size:12.5px;line-height:1.6;color:${C.muted};">${
-      transfer
-        ? `Khách đã bấm “Xác nhận đã thanh toán”. Kiểm tra sao kê có khoản ${vnd(order.total)} với nội dung <strong>${esc(order.code)}</strong>,<br>rồi bấm “Xác nhận đã thanh toán” trong trang quản&nbsp;trị.`
+      vnpay
+        ? `VNPay đã xác nhận khách thanh toán đủ ${vnd(order.total)} — không cần đối soát tay.<br>Gọi xác nhận giao hàng với khách trong giờ&nbsp;làm&nbsp;việc.`
         : "Gọi xác nhận với khách trong giờ&nbsp;làm&nbsp;việc,<br>sau đó chuyển trạng thái đơn trong trang quản&nbsp;trị."
     }</p>`;
 
   const text = [
     `ĐƠN HÀNG MỚI ${order.code} — ${vnd(order.total)}`,
     `Đặt lúc: ${when(order.createdAt)} · ${payLabel}`,
-    transfer
-      ? `Chuyển khoản: KHÁCH BÁO ĐÃ CHUYỂN — kiểm tra sao kê có khoản ${vnd(order.total)} nội dung "${order.code}" rồi bấm "Xác nhận đã thanh toán".`
+    vnpay
+      ? `VNPay: ĐÃ THANH TOÁN ${vnd(order.total)}${paidAttempt?.transactionNo ? ` (mã GD ${paidAttempt.transactionNo})` : ""}${order.paidAt ? ` lúc ${when(order.paidAt)}` : ""}.`
       : null,
     "",
     `Khách hàng: ${c.name}`,
@@ -255,7 +251,7 @@ export function orderEmail(order, { siteUrl = "", units = {} } = {}) {
     .join("\n");
 
   return {
-    subject: `[Mayqueen] Đơn hàng mới ${order.code} – ${vnd(order.total)}${transfer ? " (chuyển khoản)" : ""} – ${c.name}`,
+    subject: `[Mayqueen] Đơn hàng mới ${order.code} – ${vnd(order.total)}${vnpay ? " (đã thanh toán VNPay)" : ""} – ${c.name}`,
     html: layout({
       siteUrl,
       preheader: `${c.name} · ${prettyPhone(c.phone)} · ${vnd(order.total)}`,
@@ -263,6 +259,36 @@ export function orderEmail(order, { siteUrl = "", units = {} } = {}) {
       body,
     }),
     text,
+  };
+}
+
+/** Email "Cần xử lý thanh toán" — khách trả 2 lần, tiền về sau khi đơn đã tự hủy… */
+export function paymentAlertEmail(order, message, { siteUrl = "" } = {}) {
+  const adminLink = siteUrl ? `${siteUrl}/admin/don-hang?q=${encodeURIComponent(order.code)}` : "";
+  const c = order.customer ?? {};
+  const body = `
+    ${h1(`Cần xử lý thanh toán <span style="${NUM}font-size:24px;font-weight:700;letter-spacing:1px;color:${C.sage};">${esc(order.code)}</span>`)}
+    ${noteBox(message)}
+    ${sectionTitle("Khách hàng")}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+      ${row("Họ tên", `<strong style="font-weight:600;">${esc(c.name)}</strong>`)}
+      ${row("Điện thoại", phoneLink(c.phone))}
+      ${row("Tổng đơn", `<strong style="${NUM}">${vnd(order.total)}</strong>`)}
+    </table>
+    ${adminLink ? button(adminLink, "Mở đơn trong trang quản trị") : ""}
+    <p style="margin:14px auto 0;max-width:460px;text-align:center;font-family:${SANS};font-size:12.5px;line-height:1.6;color:${C.muted};">Hoàn tiền thực hiện trên trang quản trị merchant của VNPay (theo mã giao dịch trong lịch sử thanh toán của đơn).</p>`;
+  return {
+    subject: `[Mayqueen] CẦN XỬ LÝ thanh toán đơn ${order.code} – ${c.name}`,
+    html: layout({ siteUrl, preheader: message, eyebrow: "Thanh toán", body }),
+    text: [
+      `CẦN XỬ LÝ THANH TOÁN ĐƠN ${order.code}`,
+      message,
+      "",
+      `Khách: ${c.name} · ${prettyPhone(c.phone)} · Tổng ${vnd(order.total)}`,
+      adminLink ? `Mở đơn: ${adminLink}` : null,
+    ]
+      .filter((x) => x !== null)
+      .join("\n"),
   };
 }
 

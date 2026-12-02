@@ -28,17 +28,10 @@ const trackLimiter = limiter({
   skipSuccessfulRequests: true,
   message: "Tra cứu sai quá nhiều lần, vui lòng thử lại sau 15 phút.",
 });
-
-// Cấp trước mã đơn cho QR chuyển khoản: 30 lần / 15 phút / IP (khách đổi qua lại COD ↔ chuyển khoản vài lần là đủ)
-const transferLimiter = limiter({
-  windowMs: 15 * 60_000,
-  limit: 30,
-  message: "Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút hoặc gọi hotline.",
-});
+// Admin hỏi lại VNPay: tránh bấm dồn (VNPay chặn yêu cầu trùng trong 5 phút)
+const syncLimiter = limiter({ windowMs: 60_000, limit: 10 });
 
 // Public: đặt hàng + khách tra cứu đơn (mã đơn + SĐT)
-// (đặt TRƯỚC "/:id" để "bank-transfer" không bị hiểu là id đơn)
-router.get("/bank-transfer", transferLimiter, orderController.reserveTransfer);
 router.post("/", orderLimiter, validate({ body: createOrderSchema }), orderController.create);
 router.get(
   "/track/:code",
@@ -56,6 +49,13 @@ router.patch(
   requireAdmin,
   validate({ params: idParam, body: updateOrderSchema }),
   orderController.update,
+);
+router.post(
+  "/:id/vnpay/sync",
+  requireAdmin,
+  syncLimiter,
+  validate({ params: idParam }),
+  orderController.syncVnpay,
 );
 router.delete("/:id", requireAdmin, validate({ params: idParam }), orderController.remove);
 

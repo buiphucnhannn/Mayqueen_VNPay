@@ -8,6 +8,7 @@ import translateRoutes from "./translate.routes.js";
 import authRoutes from "./auth.routes.js";
 import leadRoutes from "./lead.routes.js";
 import orderRoutes from "./order.routes.js";
+import paymentRoutes from "./payment.routes.js";
 import productRoutes from "./product.routes.js";
 import uploadRoutes from "./upload.routes.js";
 
@@ -27,6 +28,7 @@ router.use("/articles", articleRoutes);
 router.use("/categories", categoryRoutes);
 router.use("/translate", translateRoutes);
 router.use("/orders", orderRoutes);
+router.use("/payments", paymentRoutes);
 router.use("/leads", leadRoutes);
 router.use("/uploads", uploadRoutes);
 

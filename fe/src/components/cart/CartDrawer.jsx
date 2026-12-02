@@ -269,7 +269,7 @@ export default function CartDrawer({ labels }) {
             >
               {labels.checkout}
             </Button>
-            <p className="text-ink-muted mt-3 text-center text-xs">{labels.note}</p>
+            <p className="text-ink-muted mt-3 text-center text-xs text-balance">{labels.note}</p>
           </footer>
         )}
       </aside>

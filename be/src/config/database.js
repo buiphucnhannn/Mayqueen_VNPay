@@ -42,16 +42,32 @@ export async function connectDatabase() {
  * createIndex đã có thì bỏ qua, không khoá bảng (index thưa trên trường mới, dữ liệu cũ không có trường này).
  */
 async function ensureCriticalIndexes() {
+  const orders = mongoose.connection.collection("orders");
   try {
     // chống tạo trùng đơn khi khách bấm "Đặt hàng" lại sau lỗi mạng (xem order.service.js)
-    await mongoose.connection
-      .collection("orders")
-      .createIndex({ idempotencyKey: 1 }, { unique: true, sparse: true, name: "idempotencyKey_1" });
+    await orders.createIndex(
+      { idempotencyKey: 1 },
+      { unique: true, sparse: true, name: "idempotencyKey_1" },
+    );
   } catch (err) {
     logger.warn(
       { err },
       "[db] không tạo được index idempotencyKey — vẫn chạy, chống trùng đơn bằng truy vấn",
     );
+  }
+  try {
+    // Mã giao dịch VNPay (vnp_TxnRef) DUY NHẤT: IPN tìm đơn theo mã này → 2 đơn trùng mã là ghi nhận tiền nhầm đơn.
+    // partialFilter: chỉ đơn có giao dịch VNPay (đơn COD / cũ không có trường này).
+    await orders.createIndex(
+      { "vnpay.attempts.txnRef": 1 },
+      {
+        unique: true,
+        partialFilterExpression: { "vnpay.attempts.txnRef": { $exists: true } },
+        name: "vnpay_attempts_txnRef_1",
+      },
+    );
+  } catch (err) {
+    logger.warn({ err }, "[db] không tạo được index vnpay.attempts.txnRef");
   }
 }
 

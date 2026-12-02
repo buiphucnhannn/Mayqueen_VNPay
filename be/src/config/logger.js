@@ -16,6 +16,8 @@ const SENSITIVE = [
   "refreshToken",
   "secret",
   "apiSecret",
+  "hashSecret",
+  "vnp_SecureHash",
   "authorization",
   "cookie",
   "set-cookie",

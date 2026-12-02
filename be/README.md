@@ -71,48 +71,52 @@ Phản hồi thống nhất: `{ success: true, data, meta? }` · lỗi: `{ succe
 Route **admin** cần đăng nhập (cookie HttpOnly do `/auth/login` cấp). Mọi request POST/PATCH/DELETE phải có header
 `X-Requested-With: fetch` (chống CSRF) — `fe/src/lib/api.js` đã tự gửi.
 
-| Method | Đường dẫn                               | Quyền    | Mô tả                                                                                |
-| ------ | --------------------------------------- | -------- | ------------------------------------------------------------------------------------ |
-| GET    | `/health`                               | public   | Trạng thái server, DB, Cloudinary                                                    |
-| GET    | `/slugs`                                | public   | Slug sản phẩm / bài viết đang hiển thị (proxy Next dùng)                             |
-| POST   | `/auth/login`                           | public   | Đăng nhập `{ username, password }` → set cookie                                      |
-| POST   | `/auth/refresh`                         | public   | Làm mới phiên (xoay vòng refresh token)                                              |
-| GET    | `/auth/resume?next=`                    | public   | Làm mới rồi 303 về trang cũ (proxy Next dùng)                                        |
-| POST   | `/auth/logout`                          | admin    | Đăng xuất, thu hồi phiên                                                             |
-| GET    | `/auth/me`                              | admin    | Thông tin tài khoản đang đăng nhập                                                   |
-| GET    | `/products?category=`                   | public   | Sản phẩm đang bán                                                                    |
-| GET    | `/products/:slug`                       | public   | Chi tiết sản phẩm                                                                    |
-| GET    | `/products/manage?category=&status=&q=` | admin    | Danh sách quản trị (cả sản phẩm đang ẩn)                                             |
-| GET    | `/products/manage/:id`                  | admin    | Chi tiết để sửa                                                                      |
-| POST   | `/products`                             | admin    | Tạo sản phẩm                                                                         |
-| PUT    | `/products/:id`                         | admin    | Lưu sản phẩm (gửi đủ form)                                                           |
-| PUT    | `/products/order`                       | admin    | Lưu thứ tự mới `{ ids }` (toàn bộ sản phẩm — kéo-thả trong Admin)                    |
-| DELETE | `/products/:id`                         | admin    | Xoá sản phẩm                                                                         |
-| GET    | `/articles?category=`                   | public   | Bài viết đã đăng, mới nhất trước                                                     |
-| GET    | `/articles/:slug`                       | public   | Chi tiết bài viết                                                                    |
-| GET    | `/articles/manage?category=&status=&q=` | admin    | Danh sách quản trị (cả bản nháp)                                                     |
-| GET    | `/articles/manage/:id`                  | admin    | Chi tiết để sửa                                                                      |
-| POST   | `/articles`                             | admin    | Tạo bài viết                                                                         |
-| PUT    | `/articles/:id`                         | admin    | Lưu bài viết                                                                         |
-| DELETE | `/articles/:id`                         | admin    | Xoá bài viết                                                                         |
-| GET    | `/categories?type=product               | article` | public                                                                               | Danh mục sản phẩm / chuyên mục bài viết |
-| GET    | `/categories/manage?type=`              | admin    | Danh mục kèm số sản phẩm / bài viết đang dùng                                        |
-| POST   | `/categories`                           | admin    | Tạo danh mục `{ type, name }` (slug tự sinh, cố định)                                |
-| PATCH  | `/categories/:id`                       | admin    | Đổi tên `{ name }` / thứ tự `{ sortOrder }`                                          |
-| DELETE | `/categories/:id`                       | admin    | Xoá (chỉ khi chưa có sản phẩm / bài viết nào)                                        |
-| POST   | `/orders`                               | public   | Đặt hàng `paymentMethod`: `cod` / `bank_transfer` — giá + phí ship tính lại ở server |
-| GET    | `/orders/track/:code?phone=`            | public   | Khách tra cứu đơn bằng mã + SĐT                                                      |
-| GET    | `/orders?status=&payment=&q=&page=`     | admin    | Danh sách đơn (q: mã đơn / SĐT / tên; payment: cod, bank_transfer, awaiting, paid)   |
-| GET    | `/orders/stats`                         | admin    | Số đơn theo trạng thái + `awaitingPayment` (chuyển khoản chờ nhận tiền)              |
-| GET    | `/orders/:id`                           | admin    | Chi tiết đơn                                                                         |
-| PATCH  | `/orders/:id`                           | admin    | Đổi `{ status }`, ghi chú `{ adminNote }`, xác nhận tiền `{ paymentStatus: "paid" }` |
-| POST   | `/leads`                                | public   | Đăng ký tư vấn (chống gửi trùng 10 phút / SĐT)                                       |
-| GET    | `/leads?status=&q=&page=`               | admin    | Danh sách đăng ký tư vấn                                                             |
-| GET    | `/leads/stats`                          | admin    | Số yêu cầu theo trạng thái                                                           |
-| PATCH  | `/leads/:id/status`                     | admin    | Đổi trạng thái tư vấn                                                                |
-| POST   | `/uploads/images?folder=products`       | admin    | Upload ảnh lên Cloudinary (form-data `files`)                                        |
-| DELETE | `/uploads/images`                       | admin    | Xoá ảnh `{ publicId }`                                                               |
-| POST   | `/translate`                            | admin    | Dịch tự động `{ texts, from: "vi", to: "en" }` (Google Translate gtx, không cần key) |
+| Method | Đường dẫn                               | Quyền    | Mô tả                                                                                                    |
+| ------ | --------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------- |
+| GET    | `/health`                               | public   | Trạng thái server, DB, Cloudinary                                                                        |
+| GET    | `/slugs`                                | public   | Slug sản phẩm / bài viết đang hiển thị (proxy Next dùng)                                                 |
+| POST   | `/auth/login`                           | public   | Đăng nhập `{ username, password }` → set cookie                                                          |
+| POST   | `/auth/refresh`                         | public   | Làm mới phiên (xoay vòng refresh token)                                                                  |
+| GET    | `/auth/resume?next=`                    | public   | Làm mới rồi 303 về trang cũ (proxy Next dùng)                                                            |
+| POST   | `/auth/logout`                          | admin    | Đăng xuất, thu hồi phiên                                                                                 |
+| GET    | `/auth/me`                              | admin    | Thông tin tài khoản đang đăng nhập                                                                       |
+| GET    | `/products?category=`                   | public   | Sản phẩm đang bán                                                                                        |
+| GET    | `/products/:slug`                       | public   | Chi tiết sản phẩm                                                                                        |
+| GET    | `/products/manage?category=&status=&q=` | admin    | Danh sách quản trị (cả sản phẩm đang ẩn)                                                                 |
+| GET    | `/products/manage/:id`                  | admin    | Chi tiết để sửa                                                                                          |
+| POST   | `/products`                             | admin    | Tạo sản phẩm                                                                                             |
+| PUT    | `/products/:id`                         | admin    | Lưu sản phẩm (gửi đủ form)                                                                               |
+| PUT    | `/products/order`                       | admin    | Lưu thứ tự mới `{ ids }` (toàn bộ sản phẩm — kéo-thả trong Admin)                                        |
+| DELETE | `/products/:id`                         | admin    | Xoá sản phẩm                                                                                             |
+| GET    | `/articles?category=`                   | public   | Bài viết đã đăng, mới nhất trước                                                                         |
+| GET    | `/articles/:slug`                       | public   | Chi tiết bài viết                                                                                        |
+| GET    | `/articles/manage?category=&status=&q=` | admin    | Danh sách quản trị (cả bản nháp)                                                                         |
+| GET    | `/articles/manage/:id`                  | admin    | Chi tiết để sửa                                                                                          |
+| POST   | `/articles`                             | admin    | Tạo bài viết                                                                                             |
+| PUT    | `/articles/:id`                         | admin    | Lưu bài viết                                                                                             |
+| DELETE | `/articles/:id`                         | admin    | Xoá bài viết                                                                                             |
+| GET    | `/categories?type=product               | article` | public                                                                                                   | Danh mục sản phẩm / chuyên mục bài viết |
+| GET    | `/categories/manage?type=`              | admin    | Danh mục kèm số sản phẩm / bài viết đang dùng                                                            |
+| POST   | `/categories`                           | admin    | Tạo danh mục `{ type, name }` (slug tự sinh, cố định)                                                    |
+| PATCH  | `/categories/:id`                       | admin    | Đổi tên `{ name }` / thứ tự `{ sortOrder }`                                                              |
+| DELETE | `/categories/:id`                       | admin    | Xoá (chỉ khi chưa có sản phẩm / bài viết nào)                                                            |
+| POST   | `/orders`                               | public   | Đặt hàng `paymentMethod`: `cod` / `vnpay` — giá + phí ship tính lại ở server; VNPay trả kèm `paymentUrl` |
+| GET    | `/orders/track/:code?phone=`            | public   | Khách tra cứu đơn bằng mã + SĐT (`canRetry`: còn thanh toán lại VNPay được)                              |
+| GET    | `/orders?status=&payment=&q=&page=`     | admin    | Danh sách đơn (payment: cod, vnpay, awaiting, paid, bank_transfer = đơn cũ)                              |
+| GET    | `/orders/stats`                         | admin    | Số đơn theo trạng thái + `awaitingPayment` (đơn VNPay chưa thanh toán)                                   |
+| GET    | `/orders/:id`                           | admin    | Chi tiết đơn (kèm các lần thanh toán VNPay)                                                              |
+| PATCH  | `/orders/:id`                           | admin    | Đổi `{ status }`, ghi chú `{ adminNote }` — trạng thái TIỀN không sửa tay được                           |
+| POST   | `/orders/:id/vnpay/sync`                | admin    | "Kiểm tra lại với VNPay": hỏi VNPay (querydr) rồi cập nhật đơn theo kết quả VNPay                        |
+| GET    | `/payments/vnpay/ipn`                   | VNPay    | IPN — VNPay gọi máy chủ → máy chủ, trả `{ RspCode, Message }`                                            |
+| GET    | `/payments/vnpay/return?vnp_…`          | public   | Trang kết quả gửi nguyên query VNPay → kiểm chữ ký + chốt kết quả                                        |
+| POST   | `/payments/vnpay/retry`                 | public   | Thanh toán lại `{ orderId, phone }` hoặc `{ orderId, token }` → `paymentUrl` mới                         |
+| POST   | `/leads`                                | public   | Đăng ký tư vấn (chống gửi trùng 10 phút / SĐT)                                                           |
+| GET    | `/leads?status=&q=&page=`               | admin    | Danh sách đăng ký tư vấn                                                                                 |
+| GET    | `/leads/stats`                          | admin    | Số yêu cầu theo trạng thái                                                                               |
+| PATCH  | `/leads/:id/status`                     | admin    | Đổi trạng thái tư vấn                                                                                    |
+| POST   | `/uploads/images?folder=products`       | admin    | Upload ảnh lên Cloudinary (form-data `files`)                                                            |
+| DELETE | `/uploads/images`                       | admin    | Xoá ảnh `{ publicId }`                                                                                   |
+| POST   | `/translate`                            | admin    | Dịch tự động `{ texts, from: "vi", to: "en" }` (Google Translate gtx, không cần key)                     |
 
 Ví dụ đặt hàng (payload giống form thanh toán ở frontend):
 
@@ -121,20 +125,25 @@ POST /api/v1/orders
 {
   "customer": { "name": "Nguyễn A", "phone": "0912345678", "address": "12 Trần Phú, Hà Đông" },
   "items": [{ "slug": "mayqueen-slim", "optionId": "3", "qty": 1 }],
-  "paymentMethod": "bank_transfer",
+  "paymentMethod": "vnpay",
   "lang": "vi"
 }
-→ 201 { "success": true, "data": { "orderId": "MQ7K3P9X", "total": 1190000, "paymentMethod": "bank_transfer",
-         "paymentStatus": "unpaid", "payment": { "bankName", "accountNo", "accountName", "amount", "content": "MQ7K3P9X", "qr": "000201…" } } }
+→ 201 { "success": true, "data": { "orderId": "MQ7K3P9X", "total": 1190000, "paymentMethod": "vnpay",
+         "paymentStatus": "pending", "paymentUrl": "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?…" } }
 ```
 
-### Thanh toán chuyển khoản (VietQR)
+### Thanh toán online qua VNPay
 
-- Khách chọn **Chuyển khoản ngân hàng** → đơn được **miễn phí vận chuyển** (`shippingFeeFor` ở `services/payment.service.js`).
-- Server dựng chuỗi **VietQR động** (chuẩn EMVCo/NAPAS: ngân hàng + STK + số tiền + nội dung = mã đơn, có CRC16) — không gọi dịch vụ ngoài. Frontend chỉ vẽ chuỗi thành ảnh QR; khách quét bằng app ngân hàng bất kỳ là mọi thông tin tự điền.
-- Tài khoản nhận: biến `BANK_BIN`, `BANK_NAME`, `BANK_ACCOUNT_NO`, `BANK_ACCOUNT_NAME` (mặc định tài khoản công ty, xem `.env.example`). `BANK_ACCOUNT_NO` rỗng → tắt chuyển khoản.
-- Admin đối chiếu sao kê (số tiền + nội dung = mã đơn) rồi bấm **Xác nhận đã thanh toán** → lưu `paymentStatus: "paid"`, `paidAt`, ghi `paymentHistory` + audit log `order.update`.
-- Khách tra cứu đơn còn chờ thanh toán sẽ thấy lại mã QR.
+Hướng dẫn đăng ký sandbox, lấy key, cấu hình IPN, thẻ test, chuyển sang production: **[HUONG-DAN-VNPAY.md](../HUONG-DAN-VNPAY.md)**.
+
+- Khách chọn **VNPay** → đơn **miễn phí vận chuyển** (`shippingFeeFor`) → đơn được tạo với `paymentStatus: "pending"` + link VNPay đã ký (HMAC-SHA512) → trình duyệt chuyển sang VNPay.
+- **IPN** (`/payments/vnpay/ipn`) là nguồn chính ghi nhận tiền: kiểm chữ ký, mã đơn, số tiền rồi ghi `paid` / `failed` **nguyên tử** (IPN gửi lại nhiều lần, chạy song song với trang kết quả cũng không ghi trùng).
+- **Return URL** (`/thanh-toan/vnpay`): backend kiểm chữ ký, hỏi lại VNPay bằng API **querydr** nếu đơn còn "pending" (IPN chưa tới / máy dev không nhận IPN) rồi hiển thị kết quả.
+- **Job đối soát** mỗi 5 phút: link hết hạn mà vẫn "pending" → querydr để chốt; đơn chưa thanh toán quá `VNPAY_UNPAID_CANCEL_HOURS` → tự hủy.
+- Khách thanh toán lại được (trang kết quả / tra cứu đơn) — mỗi lần là 1 mã giao dịch mới `<mã đơn><2 số>` (index unique `vnpay.attempts.txnRef`). Trả 2 lần / tiền về sau khi đơn đã hủy → ghi nhật ký + email cảnh báo admin để hoàn tiền.
+- **Không có duyệt tay**: admin chỉ xem giao dịch và bấm "Kiểm tra lại với VNPay" (cập nhật theo dữ liệu VNPay).
+- Mọi ngày giờ gửi / nhận VNPay là giờ Việt Nam `yyyyMMddHHmmss` qua `utils/time.js` (không phụ thuộc múi giờ máy chủ).
+- Đơn chuyển khoản VietQR của phiên bản cũ (`bank_transfer`) vẫn đọc / lọc được, không nhận đơn mới.
 
 ## Log
 

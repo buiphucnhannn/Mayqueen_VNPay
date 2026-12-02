@@ -316,8 +316,11 @@ function LayerBadge({ layer, i, className }) {
 }
 
 export default function IngredientLayers({ lang, data, tabs }) {
-  const [tabId, setTabId] = useState(tabs[0].id);
-  const tab = tabs.find((t) => t.id === tabId);
+  const [tabId, setTabId] = useState(tabs?.[0]?.id);
+  // Chưa có sản phẩm nào có thành phần (DB mới / trống, admin ẩn hết sản phẩm) → ẩn cả khối, không làm sập trang chủ
+  if (!tabs?.length) return null;
+  // tab đang chọn không còn (dữ liệu vừa đổi) → về tab đầu
+  const tab = tabs.find((t) => t.id === tabId) ?? tabs[0];
 
   return (
     <section id="thanh-phan" className="bg-pearl section-y relative scroll-mt-16 overflow-hidden">
@@ -338,11 +341,11 @@ export default function IngredientLayers({ lang, data, tabs }) {
                 key={t.id}
                 role="tab"
                 type="button"
-                aria-selected={t.id === tabId}
+                aria-selected={t.id === tab.id}
                 onClick={() => setTabId(t.id)}
                 className={cn(
                   "flex min-w-0 flex-col items-center justify-center rounded-3xl px-3 py-2.5 text-center leading-tight transition-colors sm:items-start sm:rounded-full sm:px-6 sm:py-2 sm:text-left",
-                  t.id === tabId ? "bg-forest text-white" : "text-ink-soft hover:text-forest",
+                  t.id === tab.id ? "bg-forest text-white" : "text-ink-soft hover:text-forest",
                 )}
               >
                 <span className="text-[12px] font-semibold tracking-[0.08em] text-balance uppercase sm:whitespace-nowrap">
@@ -351,7 +354,7 @@ export default function IngredientLayers({ lang, data, tabs }) {
                 <span
                   className={cn(
                     "mt-1 text-[11px] leading-snug text-balance sm:mt-0.5 sm:text-[11.5px] sm:leading-tight sm:whitespace-nowrap",
-                    t.id === tabId ? "text-white/70" : "text-ink-muted",
+                    t.id === tab.id ? "text-white/70" : "text-ink-muted",
                   )}
                 >
                   {t.time}
@@ -362,7 +365,7 @@ export default function IngredientLayers({ lang, data, tabs }) {
 
           {/* Desktop: sơ đồ tấm + danh sách */}
           <div className="hidden lg:block">
-            <LayerDiagram key={tabId} tab={tab} lang={lang} />
+            <LayerDiagram key={tab.id} tab={tab} lang={lang} />
           </div>
 
           {/* Mobile / tablet: lưới 2 cột, không cuộn ngang */}
@@ -399,8 +402,8 @@ export default function IngredientLayers({ lang, data, tabs }) {
               );
               return (
                 <li
-                  key={`${tabId}-m-${i}`}
-                  data-reveal={tabId === "yodetox" ? "fade" : undefined}
+                  key={`${tab.id}-m-${i}`}
+                  data-reveal={tab.id === "yodetox" ? "fade" : undefined}
                   className={cn(
                     "reveal bg-linen rounded-xl border",
                     layer.more
