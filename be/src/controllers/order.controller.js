@@ -56,17 +56,6 @@ export const orderController = {
     ok(res, order);
   },
 
-  /** Admin "Kiểm tra lại với VNPay" — trạng thái tiền cập nhật theo dữ liệu VNPay, không sửa tay */
-  async syncVnpay(req, res) {
-    const order = await orderService.syncVnpay(req.validated.params.id);
-    audit(req, "order.vnpay_sync", {
-      id: order.id,
-      code: order.code,
-      paymentStatus: order.paymentStatus,
-    });
-    ok(res, order);
-  },
-
   async remove(req, res) {
     const order = await orderService.remove(req.validated.params.id);
     audit(req, "order.delete", { id: req.validated.params.id, code: order.code });

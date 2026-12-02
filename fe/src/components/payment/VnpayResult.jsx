@@ -50,15 +50,18 @@ const TEXT = {
       "Cảm ơn bạn đã tin chọn Mayqueen. Đơn hàng đã được thanh toán, chuyên viên sẽ sớm gọi xác nhận giao hàng.",
     pendingTitle: "Đang chờ VNPay xác nhận",
     pendingText:
-      "Giao dịch đang được xử lý. Trang sẽ tự cập nhật — bạn cũng có thể xem lại trạng thái trong mục Tra cứu đơn hàng.",
+      "Giao dịch đang được xử lý, trang sẽ tự cập nhật. Thanh toán thành công, đơn hàng sẽ được tạo và chúng tôi gọi xác nhận với bạn.",
     failedTitle: "Thanh toán chưa thành công",
-    failedText: "Đơn hàng vẫn được giữ cho bạn. Bạn có thể thanh toán lại ngay bây giờ.",
+    failedText: "Bạn chưa bị trừ tiền. Bạn có thể thanh toán lại ngay bây giờ.",
     failedTextCart:
-      "Giỏ hàng của bạn vẫn được giữ nguyên — bạn có thể thanh toán lại, hoặc quay lại để đổi sang thanh toán khi nhận hàng.",
+      "Bạn chưa bị trừ tiền và giỏ hàng vẫn được giữ nguyên — thanh toán lại, hoặc quay lại để đổi sang thanh toán khi nhận hàng.",
     backToCart: "Quay lại giỏ hàng",
-    cancelledTitle: "Đơn hàng đã bị hủy",
-    cancelledText:
-      "Đơn này đã hết hạn thanh toán và bị hủy. Vui lòng đặt đơn mới hoặc gọi hotline {phone}.",
+    expiredTitle: "Phiên thanh toán đã hết hạn",
+    expiredText:
+      "Bạn chưa bị trừ tiền. Vui lòng đặt hàng lại, hoặc gọi hotline {phone} nếu cần hỗ trợ.",
+    expiredTextCart:
+      "Bạn chưa bị trừ tiền và giỏ hàng vẫn được giữ nguyên — bấm “Quay lại giỏ hàng” để đặt lại.",
+    amount: "Số tiền",
     invalidTitle: "Không xác nhận được giao dịch",
     invalidText:
       "Thông tin thanh toán không hợp lệ hoặc đã bị thay đổi. Nếu tài khoản của bạn đã bị trừ tiền, vui lòng gọi hotline {phone}.",
@@ -68,6 +71,7 @@ const TEXT = {
     retry: "Thanh toán lại qua VNPay",
     redirecting: "Đang chuyển sang VNPay…",
     retryError: "Chưa mở được cổng thanh toán, vui lòng thử lại hoặc gọi hotline {phone}.",
+    retryExpired: "Phiên thanh toán đã hết hạn — vui lòng quay lại giỏ hàng để đặt lại.",
     track: "Tra cứu đơn hàng",
     continue: "Tiếp tục mua sắm",
     home: "Về trang chủ",
@@ -80,15 +84,18 @@ const TEXT = {
       "Thank you for choosing Mayqueen. Your order is paid and our team will call you shortly to arrange delivery.",
     pendingTitle: "Waiting for VNPay to confirm",
     pendingText:
-      "Your transaction is being processed. This page updates automatically — you can also check it on the Track Order page.",
+      "Your transaction is being processed and this page updates automatically. Once paid, your order is created and we'll call to confirm.",
     failedTitle: "Payment didn't go through",
-    failedText: "We're still holding your order. You can try paying again now.",
+    failedText: "You haven't been charged. You can try paying again now.",
     failedTextCart:
-      "Your bag is still saved — pay again, or go back to switch to cash on delivery.",
+      "You haven't been charged and your bag is still saved — pay again, or go back to switch to cash on delivery.",
     backToCart: "Back to my bag",
-    cancelledTitle: "Order cancelled",
-    cancelledText:
-      "This order expired before payment and was cancelled. Please place a new order or call {phone}.",
+    expiredTitle: "Payment session expired",
+    expiredText:
+      "You haven't been charged. Please place your order again, or call {phone} for help.",
+    expiredTextCart:
+      "You haven't been charged and your bag is still saved — press “Back to my bag” to order again.",
+    amount: "Amount",
     invalidTitle: "We couldn't verify this transaction",
     invalidText:
       "The payment details are invalid or were altered. If your account was charged, please call {phone}.",
@@ -98,6 +105,7 @@ const TEXT = {
     retry: "Pay again with VNPay",
     redirecting: "Redirecting to VNPay…",
     retryError: "Couldn't open the payment page — please try again or call {phone}.",
+    retryExpired: "This payment session has expired — please go back to your bag to order again.",
     track: "Track order",
     continue: "Continue shopping",
     home: "Back to home",
@@ -162,12 +170,12 @@ function Result({ lang, hotline }) {
 
   // Chưa chốt (VNPay đang xử lý) → hỏi lại vài lần
   const d = state.data;
-  // Đơn vừa thanh toán từ CHÍNH giỏ hàng của tab này (giỏ được giữ trong lúc sang VNPay):
-  // đã trả tiền → dọn giỏ; đơn đã hủy → bỏ đánh dấu (giỏ giữ nguyên để đặt lại)
+  // Thanh toán từ CHÍNH giỏ hàng của tab này (giỏ được giữ trong lúc sang VNPay):
+  // đã trả tiền → dọn giỏ; phiên hết hạn → bỏ đánh dấu (giỏ giữ nguyên để đặt lại)
   const ownCheckout = state.status === "ready" && pendingCheckout()?.orderId === d.orderId;
-  const settledAs =
-    ownCheckout &&
-    (d.paymentStatus === "paid" ? "paid" : d.orderStatus === "cancelled" ? "cancelled" : "");
+  const paid = state.status === "ready" && d.paymentStatus === "paid";
+  const expired = state.status === "ready" && !paid && d.paymentStatus !== "pending" && !d.canRetry;
+  const settledAs = ownCheckout && (paid ? "paid" : expired ? "expired" : "");
   useEffect(() => {
     if (!settledAs) return;
     if (settledAs === "paid") clear();
@@ -199,9 +207,9 @@ function Result({ lang, hotline }) {
         return load();
       }
       window.location.assign(res.data.paymentUrl);
-    } catch {
+    } catch (err) {
       setRetrying(false);
-      setRetryError(fill(T.retryError));
+      setRetryError(err.code === "SESSION_EXPIRED" ? T.retryExpired : fill(T.retryError));
     }
   };
 
@@ -221,14 +229,21 @@ function Result({ lang, hotline }) {
 
   const phone = recalledPhone(d.orderId);
   const trackHref = `${href(lang, "/tra-cuu-don-hang")}?ma=${encodeURIComponent(d.orderId)}${phone ? `&sdt=${encodeURIComponent(phone)}` : ""}`;
+  // Chỉ có MÃ ĐƠN khi đã thanh toán (đơn hàng chỉ được tạo lúc đó); chưa trả → chỉ hiện số tiền
   const summary = (
     <p className="bg-sage-50 mt-6 inline-block rounded-full px-5 py-2 text-sm">
-      {T.orderId}: <strong className="text-forest">{d.orderId}</strong> -{" "}
-      {formatPrice(d.total, lang)}
+      {paid ? (
+        <>
+          {T.orderId}: <strong className="text-forest">{d.orderId}</strong> -{" "}
+        </>
+      ) : (
+        `${T.amount}: `
+      )}
+      <strong className="text-forest">{formatPrice(d.total, lang)}</strong>
     </p>
   );
 
-  if (d.paymentStatus === "paid")
+  if (paid)
     return (
       <Panel tone="green" Icon={CheckCircle2} title={T.paidTitle} text={T.paidText}>
         {summary}
@@ -247,15 +262,29 @@ function Result({ lang, hotline }) {
     return (
       <Panel tone="amber" Icon={Clock3} title={T.pendingTitle} text={T.pendingText}>
         {summary}
-        <Actions lang={lang} T={T} trackHref={trackHref} />
+        <Actions lang={lang} T={T} />
       </Panel>
     );
 
-  if (d.orderStatus === "cancelled")
+  // Phiên hết hạn / đã bị thay bằng lần đặt khác → không có đơn, không trừ tiền
+  if (expired)
     return (
-      <Panel tone="red" Icon={XCircle} title={T.cancelledTitle} text={fill(T.cancelledText)}>
+      <Panel
+        tone="red"
+        Icon={XCircle}
+        title={T.expiredTitle}
+        text={ownCheckout ? T.expiredTextCart : fill(T.expiredText)}
+      >
         {summary}
-        <Actions lang={lang} T={T} trackHref={trackHref} />
+        {ownCheckout ? (
+          <div className="mt-8 flex justify-center">
+            <Button href={href(lang, "/thanh-toan")} arrow>
+              {T.backToCart}
+            </Button>
+          </div>
+        ) : (
+          <Actions lang={lang} T={T} />
+        )}
       </Panel>
     );
 
@@ -290,24 +319,10 @@ function Result({ lang, hotline }) {
             )}
           </Button>
         )}
-        {ownCheckout ? (
-          <Button href={href(lang, "/thanh-toan")} variant="outline">
-            {T.backToCart}
-          </Button>
-        ) : (
-          <Button href={trackHref} variant="outline">
-            {T.track}
-          </Button>
-        )}
+        <Button href={href(lang, ownCheckout ? "/thanh-toan" : "/")} variant="outline">
+          {ownCheckout ? T.backToCart : T.home}
+        </Button>
       </div>
-      {ownCheckout && (
-        <a
-          href={trackHref}
-          className="text-sage-700 hover:text-forest mt-6 inline-block text-sm font-medium underline-offset-4 hover:underline"
-        >
-          {T.track} →
-        </a>
-      )}
     </Panel>
   );
 }

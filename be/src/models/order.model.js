@@ -9,17 +9,16 @@ export const CHECKOUT_PAYMENT_METHODS = ["cod", "vnpay"]; // hình thức khách
 /**
  * Trạng thái tiền của đơn:
  * - unpaid: COD (thu khi giao) / đơn chuyển khoản cũ chưa nhận tiền
- * - pending: đã tạo link VNPay, đang chờ kết quả
  * - paid: VNPay xác nhận đã trừ tiền (IPN / truy vấn giao dịch) — KHÔNG ai bấm tay được
- * - failed: khách hủy / thẻ lỗi / không đủ tiền… → vẫn "Thanh toán lại" được
- * - expired: hết hạn mà không thanh toán → vẫn "Thanh toán lại" được tới khi đơn tự hủy
+ * - pending / failed / expired: CHỈ dùng cho PHIÊN THANH TOÁN (checkout-session.model.js) — đơn VNPay chỉ được
+ *   tạo khi đã trả tiền. (Đơn VNPay chưa trả của bản thử nghiệm trước còn trong DB thì vẫn đọc được.)
  */
 export const PAYMENT_STATUSES = ["unpaid", "pending", "paid", "failed", "expired"];
 // Nguồn ghi nhận 1 lần đổi trạng thái tiền (đối soát)
 export const PAYMENT_SOURCES = ["ipn", "return", "querydr", "admin_sync", "system", "manual"];
 
 /** 1 lần mở cổng VNPay cho đơn (khách thanh toán lại = thêm 1 lần, mã giao dịch mới) */
-const vnpayAttemptSchema = new Schema(
+export const vnpayAttemptSchema = new Schema(
   {
     txnRef: { type: String, required: true }, // vnp_TxnRef — DUY NHẤT toàn hệ thống (index ở config/database.js)
     amount: { type: Number, required: true, min: 0 }, // VND tại thời điểm tạo link
@@ -40,7 +39,7 @@ const vnpayAttemptSchema = new Schema(
 );
 
 /** Dòng hàng — LƯU LẠI tên/giá tại thời điểm đặt (đổi giá sản phẩm sau này không ảnh hưởng đơn cũ). */
-const orderLineSchema = new Schema(
+export const orderLineSchema = new Schema(
   {
     product: { type: Schema.Types.ObjectId, ref: "Product", required: true },
     slug: { type: String, required: true },
@@ -56,16 +55,44 @@ const orderLineSchema = new Schema(
   { _id: false },
 );
 
+/** Thông tin giao hàng của khách (dùng chung cho đơn hàng + phiên thanh toán VNPay) */
+export const customerSchema = new Schema(
+  {
+    name: { type: String, required: true, trim: true, maxlength: 120 },
+    phone: { type: String, required: true, trim: true, index: true },
+    address: { type: String, required: true, trim: true, maxlength: 300 },
+    province: { type: String, trim: true, default: "" },
+    note: { type: String, trim: true, maxlength: 1000, default: "" },
+  },
+  { _id: false },
+);
+
+/** Giao dịch VNPay: txnRef / expireAt = lần thanh toán MỚI NHẤT */
+export const vnpaySchema = new Schema(
+  {
+    txnRef: { type: String, default: "" },
+    expireAt: { type: Date, default: null },
+    attempts: { type: [vnpayAttemptSchema], default: () => [] },
+  },
+  { _id: false },
+);
+
+/** 1 dòng nhật ký trạng thái tiền */
+export const paymentHistorySchema = new Schema(
+  {
+    status: { type: String, enum: PAYMENT_STATUSES },
+    at: { type: Date, default: Date.now },
+    source: { type: String, enum: PAYMENT_SOURCES },
+    txnRef: { type: String },
+    note: { type: String, maxlength: 500 },
+  },
+  { _id: false },
+);
+
 const orderSchema = new Schema(
   {
     code: { type: String, required: true, unique: true }, // mã hiển thị cho khách, vd. MQ1ABC2D
-    customer: {
-      name: { type: String, required: true, trim: true, maxlength: 120 },
-      phone: { type: String, required: true, trim: true, index: true },
-      address: { type: String, required: true, trim: true, maxlength: 300 },
-      province: { type: String, trim: true, default: "" },
-      note: { type: String, trim: true, maxlength: 1000, default: "" },
-    },
+    customer: { type: customerSchema, required: true },
     lines: { type: [orderLineSchema], required: true },
     consent: { type: consentSchema, default: null }, // đồng ý Chính sách bảo mật (phiên bản + lúc nào)
     subtotal: { type: Number, required: true, min: 0 },
@@ -77,34 +104,10 @@ const orderSchema = new Schema(
     paidAt: { type: Date, default: null }, // lúc VNPay ghi nhận trừ tiền (vnp_PayDate)
     // [đơn chuyển khoản cũ] lúc khách bấm "Xác nhận đã thanh toán" — giữ để đọc dữ liệu cũ
     paymentClaimedAt: { type: Date, default: null },
-    // Giao dịch VNPay (chỉ đơn paymentMethod = "vnpay"). txnRef / expireAt = lần thanh toán MỚI NHẤT.
-    vnpay: {
-      type: new Schema(
-        {
-          txnRef: { type: String, default: "" },
-          expireAt: { type: Date, default: null },
-          attempts: { type: [vnpayAttemptSchema], default: () => [] },
-        },
-        { _id: false },
-      ),
-      default: undefined,
-    },
-    // Nhật ký trạng thái tiền (đối soát: tiền về lúc nào, do IPN hay truy vấn VNPay, mã giao dịch nào)
-    paymentHistory: {
-      type: [
-        new Schema(
-          {
-            status: { type: String, enum: PAYMENT_STATUSES },
-            at: { type: Date, default: Date.now },
-            source: { type: String, enum: PAYMENT_SOURCES },
-            txnRef: { type: String },
-            note: { type: String, maxlength: 500 },
-          },
-          { _id: false },
-        ),
-      ],
-      default: () => [],
-    },
+    // Giao dịch VNPay (đơn VNPay chỉ được tạo khi ĐÃ thanh toán — chép từ phiên thanh toán)
+    vnpay: { type: vnpaySchema, default: undefined },
+    // Nhật ký trạng thái tiền (đối soát: tiền về lúc nào, mã giao dịch nào)
+    paymentHistory: { type: [paymentHistorySchema], default: () => [] },
     status: { type: String, enum: ORDER_STATUSES, default: "pending", index: true },
     // Nhật ký đổi trạng thái (ai cũng thấy được đơn đã đi qua những bước nào, lúc nào)
     statusHistory: {
@@ -126,6 +129,6 @@ const orderSchema = new Schema(
 );
 
 orderSchema.index({ createdAt: -1 });
-orderSchema.index({ paymentMethod: 1, paymentStatus: 1 }); // lọc "Chưa thanh toán" + job đối soát VNPay
+orderSchema.index({ paymentMethod: 1, paymentStatus: 1 }); // lọc theo hình thức / trạng thái thanh toán
 
 export const Order = model("Order", orderSchema);

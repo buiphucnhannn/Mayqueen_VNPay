@@ -281,36 +281,16 @@ function CopyChip({ value }) {
 /**
  * Khối thanh toán trong ngăn chi tiết (đơn trả trước). CHỈ ĐỌC: trạng thái tiền do VNPay xác nhận tự động.
  * - Đã thanh toán: số tiền, lúc nào, bằng gì, mã giao dịch VNPay (để hoàn tiền / tra soát). Không có nút gì.
- * - Chưa thanh toán: tình trạng dễ hiểu + nút "Hỏi lại VNPay" (dùng khi khách báo đã trả mà đơn chưa cập nhật).
+ * (Đơn VNPay chỉ được tạo khi khách ĐÃ trả tiền → không có nút gì. Phần "chưa thanh toán" chỉ còn cho dữ liệu cũ
+ * của bản thử nghiệm trước, khi đơn VNPay còn được tạo trước lúc trả tiền.)
  */
-function PaymentSection({ order, onSaved }) {
-  const [syncing, setSyncing] = useState(false);
-  const [error, setError] = useState(null);
-  const toast = useToast();
+function PaymentSection({ order }) {
   const paid = isPaidOrder(order);
   const attempts = order.vnpay?.attempts ?? []; // cũ → mới
   const paidAttempts = attempts.filter((a) => a.status === "paid");
   const paidAttempt = paidAttempts[0];
   const latest = attempts.at(-1);
   const cancelled = order.status === "cancelled";
-
-  const sync = async () => {
-    setSyncing(true);
-    setError(null);
-    try {
-      const res = await api(`/orders/${order.id}/vnpay/sync`, { method: "POST" });
-      onSaved(res.data);
-      toast(
-        res.data.paymentStatus === "paid"
-          ? `VNPay xác nhận đơn ${order.code} đã được thanh toán — đơn đã được cập nhật`
-          : `VNPay chưa ghi nhận khoản thanh toán nào cho đơn ${order.code}`,
-      );
-    } catch (err) {
-      setError(err);
-    } finally {
-      setSyncing(false);
-    }
-  };
 
   // Tình trạng khi CHƯA thanh toán, viết như người nói
   const unpaidText = (() => {
@@ -409,8 +389,8 @@ function PaymentSection({ order, onSaved }) {
             <p className="text-ink-soft mt-1.5 text-sm text-balance">{unpaidText}</p>
             {!cancelled && (
               <p className="text-ink-muted mt-1 text-xs text-balance">
-                Hệ thống tự cập nhật ngay khi khách trả tiền. Chưa thanh toán sau 24 giờ thì đơn tự
-                hủy.
+                Đơn thử nghiệm cũ (tạo trước khi khách trả tiền) — tự hủy sau 24 giờ nếu không thanh
+                toán.
               </p>
             )}
           </>
@@ -442,19 +422,6 @@ function PaymentSection({ order, onSaved }) {
           </ul>
         </details>
       )}
-
-      {/* Hỏi lại VNPay: CHỈ khi chưa thanh toán (đã thanh toán thì VNPay đã xác nhận, không cần) */}
-      {!paid && (
-        <div className="mt-4 text-center">
-          <Button variant="ghost" onClick={sync} loading={syncing} className="w-full">
-            <RefreshCw className="size-4" aria-hidden="true" /> Hỏi lại VNPay
-          </Button>
-          <p className="text-ink-muted mt-1 text-[11px] text-balance">
-            Khách báo đã trả tiền mà đơn chưa cập nhật? Bấm để hỏi trực tiếp VNPay.
-          </p>
-        </div>
-      )}
-      <ErrorNote error={error} className="mt-3" />
     </section>
   );
 }
@@ -642,7 +609,7 @@ function OrderDrawer({ order, onClose, onSaved, onDelete }) {
       <div className="space-y-6">
         <ErrorNote error={error} />
 
-        {isPrepaid(order) && <PaymentSection order={order} onSaved={onSaved} />}
+        {isPrepaid(order) && <PaymentSection order={order} />}
 
         <section className="bg-pearl rounded-2xl p-5">
           <h3 className="eyebrow">Khách hàng</h3>
@@ -878,16 +845,12 @@ export default function OrdersPage() {
           items={statusTabs(ORDER_STATUS, stats)}
         />
         <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
-          {/* lọc theo thanh toán (COD / VNPay / chưa thanh toán / đã thanh toán / chuyển khoản cũ) */}
+          {/* lọc theo thanh toán (COD / VNPay / đã thanh toán / chuyển khoản cũ) */}
           <Select
             aria-label="Lọc theo thanh toán"
             value={list.params.payment ?? ""}
             onChange={(e) => list.update({ payment: e.target.value })}
-            options={PAYMENT_FILTERS.map((f) =>
-              f.value === "awaiting" && stats?.awaitingPayment
-                ? { ...f, label: `${f.label} (${stats.awaitingPayment})` }
-                : f,
-            )}
+            options={PAYMENT_FILTERS}
             className="w-full py-2 sm:w-auto lg:w-60"
           />
           <SearchBox
@@ -908,21 +871,6 @@ export default function OrdersPage() {
           />
         </div>
       </div>
-
-      {/* có đơn VNPay chưa thanh toán (không cần làm gì — tự hủy khi quá hạn) → bấm để lọc ra xem */}
-      {stats?.awaitingPayment > 0 && list.params.payment !== "awaiting" && (
-        <button
-          type="button"
-          onClick={() => list.update({ payment: "awaiting" })}
-          className="mt-4 flex w-full items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm text-amber-900 transition-colors hover:bg-amber-100"
-        >
-          <CreditCard className="size-4 shrink-0" aria-hidden="true" />
-          <span>
-            <strong>{stats.awaitingPayment} đơn VNPay</strong> chưa thanh toán — hệ thống tự cập
-            nhật khi khách trả tiền và tự hủy khi quá hạn. Bấm để xem.
-          </span>
-        </button>
-      )}
 
       <ErrorNote error={list.error} className="mt-4" />
 

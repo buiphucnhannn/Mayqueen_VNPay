@@ -54,8 +54,8 @@ export const createOrderSchema = z.object({
 export const listOrdersQuery = pageQuery.extend({
   status: z.enum(ORDER_STATUSES).optional(),
   q: searchQuery, // mã đơn / SĐT / tên khách
-  // lọc theo thanh toán: cod | vnpay | bank_transfer (đơn cũ) | awaiting (VNPay chưa trả tiền) | paid
-  payment: z.enum(["cod", "vnpay", "bank_transfer", "awaiting", "paid"]).optional(),
+  // lọc theo thanh toán: cod | vnpay | bank_transfer (đơn cũ) | paid
+  payment: z.enum(["cod", "vnpay", "bank_transfer", "paid"]).optional(),
 });
 
 export const orderCodeParam = z.object({ code: z.string().trim().min(4).max(20) });

@@ -78,7 +78,7 @@ const MESSAGES = {
     payUnavailable:
       "Thanh toán online tạm thời chưa hỗ trợ. Vui lòng chọn thanh toán khi nhận hàng (COD) hoặc gọi hotline {phone}.",
     payLinkError:
-      "Chưa mở được trang VNPay cho đơn {code}. Giỏ hàng vẫn được giữ — bạn bấm thanh toán lại nhé, hoặc gọi hotline {phone}.",
+      "Chưa mở được trang VNPay. Giỏ hàng vẫn được giữ — bạn bấm thanh toán lại nhé, hoặc gọi hotline {phone}.",
     orPrepay: "Hoặc thanh toán trước qua VNPay để được miễn phí vận chuyển ngay.",
     paidBadge: "Đã thanh toán qua VNPay",
   },
@@ -115,7 +115,7 @@ const MESSAGES = {
     payUnavailable:
       "Online payment is temporarily unavailable. Please choose cash on delivery (COD) or call {phone}.",
     payLinkError:
-      "We couldn't open VNPay for order {code}. Your bag is saved — just press pay again, or call {phone}.",
+      "We couldn't open VNPay. Your bag is saved — just press pay again, or call {phone}.",
     orPrepay: "Or prepay with VNPay to get free shipping right away.",
     paidBadge: "Paid with VNPay",
   },
@@ -386,14 +386,17 @@ export default function CheckoutForm({ labels }) {
       locked.current = false;
       setStatus("error");
       setRedirecting(false);
-      // Đơn đã tạo nhưng chưa mở được VNPay (mạng) → giỏ + form còn nguyên; bấm lại = tiếp tục đúng đơn này
+      // Đã có phiên thanh toán nhưng chưa mở được VNPay → giỏ + form còn nguyên; bấm lại = tiếp tục đúng phiên này.
+      // Phiên đã hết hạn → quên phiên + mã chống trùng → lần bấm sau tạo phiên mới.
       if (placed) {
+        if (err.code === "SESSION_EXPIRED") {
+          forgetPendingCheckout();
+          attempt.current = null;
+        }
         setFormError(
           err.status === 0
             ? msg.network.replace("{phone}", siteConfig.phone).replace("{button}", buttonLabel)
-            : msg.payLinkError
-                .replace("{code}", placed.orderId)
-                .replace("{phone}", siteConfig.phone),
+            : msg.payLinkError.replace("{phone}", siteConfig.phone),
         );
         return;
       }

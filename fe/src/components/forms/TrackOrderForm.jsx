@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Check, CreditCard, Loader2, PackageSearch, Phone, XCircle } from "lucide-react";
+import { Check, PackageSearch, Phone, XCircle } from "lucide-react";
 import Button from "@/components/ui/Button";
 import { api } from "@/lib/api";
 import PackInfo from "@/components/cart/PackInfo";
@@ -88,7 +88,7 @@ export default function TrackOrderForm({ lang, labels, hotline }) {
         `/orders/track/${encodeURIComponent(code)}?phone=${encodeURIComponent(phone.trim())}`,
         { timeout: 20_000 },
       );
-      setOrder({ ...res.data, phone: phone.trim() }); // SĐT dùng cho nút "Thanh toán lại"
+      setOrder(res.data);
       setStatus("idle");
       showResult();
     } catch (err) {
@@ -401,54 +401,6 @@ function OrderResult({ order, lang, labels }) {
           </div>
         )}
       </dl>
-      {/* đơn VNPay chưa thanh toán, chưa hủy → thanh toán lại (backend quyết định qua canRetry) */}
-      {order.canRetry && <RetryPayment order={order} lang={lang} labels={labels} />}
-    </div>
-  );
-}
-
-/** "Thanh toán lại qua VNPay": xin link VNPay mới (mã đơn + SĐT) rồi chuyển trang */
-function RetryPayment({ order, lang, labels }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const pay = async () => {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      const res = await api("/payments/vnpay/retry", {
-        method: "POST",
-        timeout: 20_000,
-        body: { orderId: order.orderId, phone: order.phone, lang },
-      });
-      if (res.data.paid) return window.location.reload(); // vừa được thanh toán ở tab khác
-      window.location.assign(res.data.paymentUrl);
-    } catch {
-      setBusy(false);
-      setError(labels.retryError);
-    }
-  };
-  return (
-    <div className="mt-8 rounded-2xl border border-amber-200 bg-amber-50/60 p-5 text-center">
-      <p className="text-sm leading-relaxed text-amber-900">{labels.retryHint}</p>
-      {error && (
-        <p className="mt-3 text-sm text-red-700" role="alert">
-          {error}
-        </p>
-      )}
-      <Button onClick={pay} disabled={busy} className="mt-4 w-full sm:w-auto">
-        {busy ? (
-          <span className="inline-flex items-center gap-2">
-            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-            {labels.redirecting}
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-2">
-            <CreditCard className="size-4" aria-hidden="true" />
-            {labels.retryPay}
-          </span>
-        )}
-      </Button>
     </div>
   );
 }

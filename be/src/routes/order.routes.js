@@ -28,8 +28,6 @@ const trackLimiter = limiter({
   skipSuccessfulRequests: true,
   message: "Tra cứu sai quá nhiều lần, vui lòng thử lại sau 15 phút.",
 });
-// Admin hỏi lại VNPay: tránh bấm dồn (VNPay chặn yêu cầu trùng trong 5 phút)
-const syncLimiter = limiter({ windowMs: 60_000, limit: 10 });
 
 // Public: đặt hàng + khách tra cứu đơn (mã đơn + SĐT)
 router.post("/", orderLimiter, validate({ body: createOrderSchema }), orderController.create);
@@ -49,13 +47,6 @@ router.patch(
   requireAdmin,
   validate({ params: idParam, body: updateOrderSchema }),
   orderController.update,
-);
-router.post(
-  "/:id/vnpay/sync",
-  requireAdmin,
-  syncLimiter,
-  validate({ params: idParam }),
-  orderController.syncVnpay,
 );
 router.delete("/:id", requireAdmin, validate({ params: idParam }), orderController.remove);
 

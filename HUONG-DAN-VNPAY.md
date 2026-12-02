@@ -69,15 +69,15 @@ Muốn thử chính IPN ở máy dev: mở tunnel https (VD `cloudflared tunnel 
 
 ## 4. Cách hệ thống xử lý (để hiểu / kiểm tra)
 
-| Bước                | Chi tiết                                                                                                                                                  |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Đặt hàng            | Đơn được tạo với trạng thái tiền `pending` + link VNPay ký HMAC-SHA512, hạn 15 phút. Đơn VNPay **miễn phí vận chuyển**.                                   |
-| IPN (nguồn chính)   | `GET /api/v1/payments/vnpay/ipn`: kiểm chữ ký → tìm đơn → so số tiền → ghi `paid` / `failed` nguyên tử. Trả `RspCode` đúng chuẩn VNPay.                   |
-| Return URL          | `/thanh-toan/vnpay` (EN: `/en/checkout/vnpay`): backend kiểm chữ ký, hỏi lại VNPay nếu đơn còn chờ, rồi hiện kết quả.                                     |
-| Đối soát tự động    | Mỗi 5 phút: link hết hạn mà còn `pending` → querydr; đơn chưa thanh toán quá `VNPAY_UNPAID_CANCEL_HOURS` → tự hủy.                                        |
-| Thanh toán lại      | Mỗi lần một mã giao dịch mới `<mã đơn><2 số>` (VD `MQ7K3P9X02`). Link cũ còn hạn thì dùng lại, không tạo giao dịch thừa.                                  |
-| Trường hợp đặc biệt | Khách trả 2 lần, hoặc tiền về sau khi đơn đã tự hủy → đơn được giữ / mở lại, ghi nhật ký và **email cảnh báo admin để hoàn tiền**.                        |
-| Trang quản trị      | Chỉ xem: trạng thái, mã giao dịch, các lần thanh toán. Nút **Kiểm tra lại với VNPay** cập nhật theo dữ liệu VNPay. Không ai bấm tay "đã thanh toán" được. |
+| Bước                | Chi tiết                                                                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Đặt hàng            | Tạo **phiên thanh toán** (giỏ hàng đã chốt + mã đơn giữ sẵn + link VNPay ký HMAC-SHA512, hạn 15 phút) — **chưa có đơn hàng**. Đơn VNPay **miễn phí vận chuyển**.          |
+| IPN (nguồn chính)   | `GET /api/v1/payments/vnpay/ipn`: kiểm chữ ký → tìm phiên → so số tiền → trả tiền thành công thì **tạo đơn hàng** (đúng 1 lần) + email admin.                             |
+| Return URL          | `/thanh-toan/vnpay` (EN: `/en/checkout/vnpay`): backend kiểm chữ ký, hỏi lại VNPay nếu đơn còn chờ, rồi hiện kết quả.                                                     |
+| Đối soát tự động    | Mỗi 5 phút: phiên có link hết hạn mà còn chờ → querydr; VNPay không trả lời được thì chốt "hết hạn" sau 30 phút. Phiên bỏ dở tự xóa sau 7 ngày.                           |
+| Thanh toán lại      | Giỏ hàng được giữ (localStorage); bấm thanh toán lại trong `VNPAY_UNPAID_CANCEL_HOURS` giờ → cùng phiên, mã giao dịch mới `<mã đơn><2 số>`. Link cũ còn hạn thì dùng lại. |
+| Trường hợp đặc biệt | Khách trả 2 lần → ghi nhật ký đơn + **email cảnh báo admin để hoàn tiền**. Tiền về muộn (sau khi phiên hết hạn) → vẫn tạo đơn bình thường.                                |
+| Trang quản trị      | Chỉ thấy đơn **đã thanh toán** (+ COD). Xem số tiền, lúc thanh toán, mã giao dịch VNPay. Không ai bấm tay "đã thanh toán" được.                                           |
 
 **Múi giờ**: VNPay bắt buộc `vnp_CreateDate` / `vnp_ExpireDate` / `vnp_PayDate` theo **giờ Việt Nam (GMT+7)**, trong khi server
 Render / Vercel chạy UTC. Toàn bộ chuyển đổi đi qua `be/src/utils/time.js` (cộng cố định 7 giờ, Việt Nam không có giờ mùa hè),
@@ -86,13 +86,13 @@ theo `Asia/Ho_Chi_Minh`.
 
 ## 5. Lỗi thường gặp
 
-| Hiện tượng                                            | Nguyên nhân / cách xử lý                                                                                           |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Trang VNPay báo **sai chữ ký** (code 70)              | `VNPAY_HASH_SECRET` sai / thừa khoảng trắng, hoặc TMN và Secret không cùng 1 bộ. Copy lại từ email.                |
-| Trang VNPay báo **hết thời gian chờ** ngay khi mở     | Đồng hồ server lệch giờ thật (không phải múi giờ). Kiểm tra NTP của server.                                        |
-| Thanh toán xong nhưng đơn mãi "Chờ thanh toán"        | IPN không tới (sai IPN URL / site chặn) **và** querydr lỗi. Xem log `vnpay.*`; admin bấm _Kiểm tra lại với VNPay_. |
-| Checkout báo "Thanh toán online tạm thời chưa hỗ trợ" | Chưa điền `VNPAY_TMN_CODE` / `VNPAY_HASH_SECRET` trên backend.                                                     |
-| Backend không khởi động: `must be set together`       | Mới điền 1 trong 2 biến TMN / Secret.                                                                              |
+| Hiện tượng                                            | Nguyên nhân / cách xử lý                                                                                                                     |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Trang VNPay báo **sai chữ ký** (code 70)              | `VNPAY_HASH_SECRET` sai / thừa khoảng trắng, hoặc TMN và Secret không cùng 1 bộ. Copy lại từ email.                                          |
+| Trang VNPay báo **hết thời gian chờ** ngay khi mở     | Đồng hồ server lệch giờ thật (không phải múi giờ). Kiểm tra NTP của server.                                                                  |
+| Khách báo đã trả tiền nhưng admin không thấy đơn      | IPN không tới (sai IPN URL) **và** khách đóng tab trước khi về trang kết quả. Xem log `vnpay.*`, tra mã giao dịch trên trang quản trị VNPay. |
+| Checkout báo "Thanh toán online tạm thời chưa hỗ trợ" | Chưa điền `VNPAY_TMN_CODE` / `VNPAY_HASH_SECRET` trên backend.                                                                               |
+| Backend không khởi động: `must be set together`       | Mới điền 1 trong 2 biến TMN / Secret.                                                                                                        |
 
 Log để lọc: `vnpay.paid`, `vnpay.amount_mismatch`, `vnpay.duplicate_payment`, `vnpay.querydr_error`, `payment.vnpay_ipn`, `order.auto_cancel`.
 

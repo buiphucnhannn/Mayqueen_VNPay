@@ -40,7 +40,6 @@ export const PAYMENT_FILTERS = [
   { value: "", label: "Mọi thanh toán" },
   { value: "cod", label: "COD" },
   { value: "vnpay", label: "VNPay" },
-  { value: "awaiting", label: "VNPay chưa thanh toán" },
   { value: "paid", label: "Đã thanh toán" },
   { value: "bank_transfer", label: "Chuyển khoản (cũ)" },
 ];

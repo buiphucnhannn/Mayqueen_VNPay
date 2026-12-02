@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
+import { checkoutSessionRepository as sessions } from "../repositories/checkout-session.repository.js";
 import { orderRepository } from "../repositories/order.repository.js";
 import { ApiError } from "../utils/ApiError.js";
 import { fromVnCompact } from "../utils/time.js";
@@ -10,13 +11,13 @@ import { buildPaymentUrl, isSuccess, queryTransaction, verifyCallback } from "./
 /**
  * Thanh toán: COD (thu khi giao) hoặc trả trước qua CỔNG VNPAY (QR ngân hàng / thẻ ATM nội địa / thẻ quốc tế).
  *
- * Luồng VNPay:
- *  1. Khách đặt hàng → đơn được tạo với paymentStatus "pending" + link VNPay đã ký → trình duyệt chuyển sang VNPay.
- *  2. VNPay gọi IPN (máy chủ → máy chủ) báo kết quả → ghi nhận "paid" / "failed". ĐÂY là nguồn chính.
- *  3. Khách được đưa về Return URL → kiểm chữ ký, hỏi lại VNPay (querydr) nếu đơn còn "pending" (IPN chưa tới /
- *     máy dev không nhận được IPN) → hiện kết quả.
- *  4. Job đối soát mỗi 5 phút: link hết hạn mà vẫn "pending" → hỏi VNPay để chốt; đơn chưa trả tiền quá
- *     VNPAY_UNPAID_CANCEL_HOURS → tự hủy.
+ * Luồng VNPay — ĐƠN HÀNG CHỈ ĐƯỢC TẠO KHI ĐÃ TRẢ TIỀN:
+ *  1. Khách bấm thanh toán → tạo PHIÊN THANH TOÁN (checkout-session.model.js: giỏ hàng đã chốt + mã đơn giữ sẵn +
+ *     link VNPay đã ký) → trình duyệt chuyển sang VNPay. Chưa có đơn nào.
+ *  2. VNPay gọi IPN (máy chủ → máy chủ) báo kết quả → trả tiền thành công → TẠO ĐƠN (cùng mã) + email admin.
+ *  3. Khách được đưa về Return URL → kiểm chữ ký, chốt kết quả nếu IPN chưa tới (máy dev / IPN chậm) → hiện kết quả.
+ *  4. Job đối soát mỗi 5 phút: phiên có link đã hết hạn mà vẫn "chờ" → hỏi VNPay để chốt.
+ * Khách hủy / không trả → không có đơn, admin không thấy gì; phiên tự xóa sau vài ngày.
  * KHÔNG có bước duyệt tay: chỉ dữ liệu có chữ ký của VNPay mới đổi được trạng thái tiền.
  */
 
@@ -32,9 +33,12 @@ export function shippingFeeFor(subtotal, paymentMethod) {
   return subtotal >= env.order.freeShipThreshold ? 0 : env.order.shippingFee;
 }
 
-/** Đơn VNPay còn cho khách thanh toán (lại) được không */
-export const canPayOnline = (order) =>
-  order?.paymentMethod === PAYMENT.VNPAY && !isPaid(order) && order.status !== "cancelled";
+/** Phiên còn cho khách thanh toán (lại) được: chưa trả, chưa bị thay thế, chưa quá hạn giữ giỏ */
+export const canRetrySession = (s) =>
+  Boolean(s) &&
+  !isPaid(s) &&
+  s.status === "open" &&
+  Date.now() - new Date(s.createdAt).getTime() < env.vnpay.unpaidCancelHours * 3600_000;
 
 export const vnpayUnavailable = () =>
   new ApiError(422, "Thanh toán qua VNPay tạm thời chưa hỗ trợ", {
@@ -42,9 +46,12 @@ export const vnpayUnavailable = () =>
     details: [{ field: "body.paymentMethod" }],
   });
 
+const sessionExpired = () =>
+  new ApiError(409, "Phiên thanh toán đã hết hạn, vui lòng đặt lại", { code: "SESSION_EXPIRED" });
+
 // ---------------------------------------------------------------------------------------------------------------
-// Mã thanh toán lại (retryToken): trang kết quả VNPay không biết SĐT khách → server cấp 1 chữ ký theo mã đơn để
-// khách bấm "Thanh toán lại" mà không phải nhập SĐT. Chỉ cho phép tạo link trả tiền cho CHÍNH đơn đó (vô hại).
+// Mã thanh toán lại (retryToken): trang kết quả VNPay không biết SĐT khách → server cấp 1 chữ ký theo mã phiên để
+// khách bấm "Thanh toán lại" mà không phải nhập SĐT. Chỉ cho phép tạo link trả tiền cho CHÍNH phiên đó (vô hại).
 // ---------------------------------------------------------------------------------------------------------------
 const tokenKey = createHmac("sha256", env.jwt.refreshSecret).update("mq-vnpay-retry-v1").digest();
 const tokenFor = (code) =>
@@ -60,7 +67,7 @@ export function verifyRetryToken(code, token) {
 // Tạo link thanh toán
 // ---------------------------------------------------------------------------------------------------------------
 const RETURN_PATH = { vi: "/thanh-toan/vnpay", en: "/en/checkout/vnpay" };
-const MAX_ATTEMPTS = 30; // mỗi đơn tối đa 30 lần mở cổng (mã giao dịch = mã đơn + 2 số)
+const MAX_ATTEMPTS = 30; // mỗi phiên tối đa 30 lần mở cổng (mã giao dịch = mã đơn + 2 số)
 
 /**
  * Tên miền trả khách về: đúng tên miền khách đang dùng nếu nằm trong danh sách cho phép (2 tên miền
@@ -80,19 +87,19 @@ function returnOrigin(requestOrigin) {
   );
 }
 
-/** 1 lần mở cổng VNPay cho đơn: mã giao dịch = mã đơn + số thứ tự 2 chữ số (VD MQ7K3P9X01) */
-export function newAttempt(order, { attemptNo, ip, lang, origin }) {
+/** 1 lần mở cổng VNPay: mã giao dịch = mã đơn + số thứ tự 2 chữ số (VD MQ7K3P9X01) */
+export function newAttempt(session, { attemptNo, ip, lang, origin }) {
   if (!env.vnpay.enabled) throw vnpayUnavailable();
-  const txnRef = `${order.code}${String(attemptNo).padStart(2, "0")}`;
+  const txnRef = `${session.code}${String(attemptNo).padStart(2, "0")}`;
   const { url, createDate, expireAt } = buildPaymentUrl({
     txnRef,
-    amount: order.total,
-    orderInfo: `Thanh toan don hang ${order.code}`,
+    amount: session.total,
+    orderInfo: `Thanh toan don hang ${session.code}`,
     ipAddr: ip,
     locale: lang,
     returnUrl: `${returnOrigin(origin)}${RETURN_PATH[lang] ?? RETURN_PATH.vi}`,
   });
-  return { txnRef, amount: order.total, createDate, expireAt, url, status: "pending" };
+  return { txnRef, amount: session.total, createDate, expireAt, url, status: "pending" };
 }
 
 /** Link còn dùng được ít nhất 1 phút nữa → trả lại link cũ (khách bấm lại / tải lại trang không sinh mã mới) */
@@ -103,53 +110,48 @@ const reusableUrl = (attempt) =>
     ? attempt.url
     : null;
 
-/** Kết quả trả khách khi cần chuyển sang VNPay (đặt hàng / thanh toán lại) */
-export function paymentLinkFor(order) {
-  if (!canPayOnline(order)) return null;
-  return reusableUrl(order.vnpay?.attempts?.at(-1));
+/** Link VNPay còn dùng được của phiên (null → cần xin link mới qua retryPayment) */
+export function paymentLinkFor(session) {
+  if (!canRetrySession(session)) return null;
+  return reusableUrl(session.vnpay?.attempts?.at(-1));
 }
 
 /**
- * Khách bấm "Thanh toán lại" (trang kết quả / tra cứu đơn). Xác thực bằng SĐT đặt hàng HOẶC retryToken.
- * → { paid: true } nếu thực ra đã trả; { paymentUrl } để chuyển sang VNPay.
+ * Khách bấm "Thanh toán lại" (trang kết quả / bấm thanh toán lần nữa ở trang đặt hàng). Xác thực bằng SĐT đặt hàng
+ * HOẶC retryToken. → { paid: true } nếu thực ra đã trả; { paymentUrl } để chuyển sang VNPay.
  */
 export async function retryPayment({ code, phone, token, ip, lang, origin }) {
   if (!env.vnpay.enabled) throw vnpayUnavailable();
-  let order = await orderRepository.findByCodeWithPaymentUrl(code);
-  const allowed = order && (order.customer.phone === phone || verifyRetryToken(order.code, token));
+  let s = await sessions.findByCode(code, { withUrl: true });
+  const allowed = s && (s.customer.phone === phone || verifyRetryToken(s.code, token));
   if (!allowed) throw ApiError.notFound("Order not found");
-  if (order.paymentMethod !== PAYMENT.VNPAY)
-    throw new ApiError(422, "Đơn này không thanh toán qua VNPay", { code: "NOT_VNPAY_ORDER" });
-  if (isPaid(order)) return { orderId: order.code, paid: true };
-  if (order.status === "cancelled")
-    throw new ApiError(409, "Đơn hàng đã bị hủy, vui lòng đặt đơn mới", {
-      code: "ORDER_CANCELLED",
-    });
+  if (isPaid(s)) return { orderId: s.code, paid: true };
+  if (!canRetrySession(s)) throw sessionExpired();
 
-  const latest = order.vnpay?.attempts?.at(-1);
+  const latest = s.vnpay?.attempts?.at(-1);
   const again = reusableUrl(latest);
-  if (again) return { orderId: order.code, paymentUrl: again };
+  if (again) return { orderId: s.code, paymentUrl: again };
 
   // Link trước còn "chờ" nhưng đã hết hạn → hỏi VNPay trước (có thể khách đã trả ở tab khác) để không thu 2 lần
   if (latest?.status === "pending") {
-    order = (await reconcile(order, { source: "querydr", txnRef: latest.txnRef })) ?? order;
-    if (isPaid(order)) return { orderId: order.code, paid: true };
+    s = (await reconcile(s, { txnRef: latest.txnRef })) ?? s;
+    if (isPaid(s)) return { orderId: s.code, paid: true };
   }
 
-  const count = order.vnpay?.attempts?.length ?? 0;
+  const count = s.vnpay?.attempts?.length ?? 0;
   if (count >= MAX_ATTEMPTS)
-    throw new ApiError(429, "Đơn đã thử thanh toán quá nhiều lần, vui lòng gọi hotline", {
+    throw new ApiError(429, "Đã thử thanh toán quá nhiều lần, vui lòng gọi hotline", {
       code: "TOO_MANY_ATTEMPTS",
     });
-  const attempt = newAttempt(order, { attemptNo: count + 1, ip, lang: lang ?? order.lang, origin });
-  const updated = await orderRepository.pushVnpayAttempt(order._id, attempt, count);
+  const attempt = newAttempt(s, { attemptNo: count + 1, ip, lang: lang ?? s.lang, origin });
+  const updated = await sessions.pushVnpayAttempt(s._id, attempt, count);
   if (!updated) {
     // tab khác vừa tạo link / tiền vừa về → đọc lại
-    const fresh = await orderRepository.findByCodeWithPaymentUrl(code);
+    const fresh = await sessions.findByCode(code, { withUrl: true });
     if (isPaid(fresh)) return { orderId: code, paid: true };
     const url = paymentLinkFor(fresh);
     if (url) return { orderId: code, paymentUrl: url };
-    throw ApiError.conflict("Đơn vừa được cập nhật, vui lòng thử lại");
+    throw sessionExpired();
   }
   return { orderId: updated.code, paymentUrl: attempt.url };
 }
@@ -157,28 +159,34 @@ export async function retryPayment({ code, phone, token, ip, lang, origin }) {
 // ---------------------------------------------------------------------------------------------------------------
 // Ghi nhận kết quả (dùng chung cho IPN, Return URL, truy vấn giao dịch)
 // ---------------------------------------------------------------------------------------------------------------
-const SOURCE_LABEL = {
-  ipn: "IPN",
-  return: "Return URL",
-  querydr: "Truy vấn VNPay",
-  admin_sync: "Admin kiểm tra lại",
-};
+const SOURCE_LABEL = { ipn: "IPN", return: "Return URL", querydr: "Truy vấn VNPay" };
+
+/** Phiên đã trả tiền → TẠO ĐƠN (idempotent) + email admin đúng 1 lần (chỉ lần thật sự tạo đơn) */
+async function ensureOrder(session) {
+  const { order, created } = await orderRepository.createFromSession(session);
+  if (created) {
+    logger.info(
+      { event: "order.created_paid", code: order.code },
+      `[vnpay] tạo đơn ${order.code} (đã thanh toán)`,
+    );
+    notifyService.newOrder(order);
+  }
+  return order;
+}
 
 /**
- * Áp kết quả 1 giao dịch vào đơn.
- * outcome: "paid" | "failed" | "expired"; data: trường giao dịch từ VNPay (đã kiểm chữ ký).
- * Trả { code, order } — code theo bảng RspCode của IPN: 00 ghi nhận, 01 không có đơn, 02 đã ghi nhận trước đó,
- * 04 sai số tiền.
+ * Áp kết quả 1 giao dịch vào phiên. outcome: "paid" | "failed" | "expired"; data: trường giao dịch đã kiểm chữ ký.
+ * Trả { code, session } — code theo bảng RspCode của IPN: 00 ghi nhận, 01 không có, 02 đã ghi nhận, 04 sai tiền.
  */
-async function applyResult(order, txnRef, outcome, data, source) {
-  const attempt = order.vnpay?.attempts?.find((a) => a.txnRef === txnRef);
-  if (!attempt) return { code: "01", order };
+async function applyResult(session, txnRef, outcome, data, source) {
+  const attempt = session.vnpay?.attempts?.find((a) => a.txnRef === txnRef);
+  if (!attempt) return { code: "01", session };
   if (Math.round(data.amount) !== attempt.amount) {
     logger.error(
-      { event: "vnpay.amount_mismatch", code: order.code, txnRef, got: data.amount },
-      `[vnpay] SAI SỐ TIỀN đơn ${order.code}: VNPay báo ${data.amount}, đơn ${attempt.amount}`,
+      { event: "vnpay.amount_mismatch", code: session.code, txnRef, got: data.amount },
+      `[vnpay] SAI SỐ TIỀN phiên ${session.code}: VNPay báo ${data.amount}, phiên ${attempt.amount}`,
     );
-    return { code: "04", order };
+    return { code: "04", session };
   }
   const fields = {
     responseCode: data.responseCode,
@@ -189,69 +197,72 @@ async function applyResult(order, txnRef, outcome, data, source) {
     cardType: data.cardType,
     payDate: fromVnCompact(data.payDate),
   };
-  const via = SOURCE_LABEL[source] ?? source;
 
   if (outcome === "paid") {
-    if (isPaid(order)) {
-      if (attempt.status === "paid") return { code: "02", order };
+    if (isPaid(session)) {
+      await ensureOrder(session); // tự chữa lành: phiên đã trả mà đơn chưa có (sự cố giữa 2 bước)
+      if (attempt.status === "paid") return { code: "02", session };
       // Khách trả 2 lần (2 tab / bấm thanh toán lại khi lần trước đang xử lý) → giữ lại để hoàn tiền
       const note = `Thanh toán trùng: khách trả thêm ${attempt.amount.toLocaleString("vi-VN")}₫ (mã giao dịch VNPay ${data.transactionNo || "?"}) cho đơn đã thanh toán — cần hoàn lại cho khách qua trang quản trị VNPay.`;
-      const updated = await orderRepository.recordExtraPayment(order, txnRef, fields, {
+      const updated = await sessions.recordExtraPayment(session, txnRef, fields, { source, note });
+      if (!updated) return { code: "02", session };
+      const order = await orderRepository.appendPaymentHistory(session.code, {
+        status: "paid",
+        at: new Date(),
         source,
+        txnRef,
         note,
       });
-      if (!updated) return { code: "02", order };
       logger.warn(
-        { event: "vnpay.duplicate_payment", code: order.code, txnRef },
+        { event: "vnpay.duplicate_payment", code: session.code, txnRef },
         `[vnpay] ${note}`,
       );
-      notifyService.paymentAlert(updated, note);
-      return { code: "00", order: updated };
+      if (order) notifyService.paymentAlert(order, note);
+      return { code: "00", session: updated };
     }
-    const reopened = order.status === "cancelled";
     // ghi chú cho người đọc (admin / email); nguồn kỹ thuật (IPN / querydr…) đã lưu riêng ở trường source + log
     const bank =
       data.bankCode && !["VNPAYQR", "VNBANK", "INTCARD"].includes(data.bankCode)
         ? ` (${data.bankCode})`
         : "";
-    const note = `Khách thanh toán thành công qua VNPay${bank}${reopened ? " — tiền về sau khi đơn đã tự hủy nên đơn được mở lại" : ""}`;
-    const updated = await orderRepository.markPaid(order, txnRef, fields, { source, note });
-    if (!updated) {
-      const fresh = await orderRepository.findByTxnRef(txnRef);
-      return { code: "02", order: fresh ?? order };
-    }
-    logger.info(
-      { event: "vnpay.paid", code: order.code, txnRef, source },
-      `[vnpay] đơn ${order.code} đã thanh toán (${via})`,
-    );
-    notifyService.newOrder(updated); // báo admin: đơn VNPay chỉ báo khi ĐÃ có tiền
-    if (reopened) notifyService.paymentAlert(updated, note);
-    return { code: "00", order: updated };
+    const note = `Khách thanh toán thành công qua VNPay${bank}`;
+    const updated = await sessions.markPaid(session, txnRef, fields, { source, note });
+    const paid = updated ?? (await sessions.findByTxnRef(txnRef));
+    if (paid && isPaid(paid)) await ensureOrder(paid);
+    if (updated)
+      logger.info(
+        { event: "vnpay.paid", code: session.code, txnRef, source },
+        `[vnpay] phiên ${session.code} đã thanh toán (${SOURCE_LABEL[source] ?? source})`,
+      );
+    return { code: updated ? "00" : "02", session: paid ?? session };
   }
 
   // thất bại / hết hạn
-  if (attempt.status !== "pending") return { code: "02", order };
+  if (attempt.status !== "pending") return { code: "02", session };
   const note =
     outcome === "expired"
       ? "Hết thời gian thanh toán"
       : `Thanh toán chưa thành công (mã ${data.responseCode || data.transactionStatus || "?"})`;
-  const updated = await orderRepository.markAttemptUnpaid(order, txnRef, outcome, fields, {
+  const updated = await sessions.markAttemptUnpaid(session, txnRef, outcome, fields, {
     source,
     note,
   });
-  return { code: "00", order: updated ?? order };
+  return { code: "00", session: updated ?? session };
 }
 
 /** Kết quả IPN / Return URL → outcome */
 function callbackOutcome(data) {
   if (isSuccess(data)) return "paid";
   if (data.responseCode === "11") return "expired";
-  // 07: "trừ tiền thành công, giao dịch bị nghi ngờ" — KHÔNG tự coi là trả hay hủy, để truy vấn / admin xử lý
+  // 07: "trừ tiền thành công, giao dịch bị nghi ngờ" — KHÔNG tự coi là trả hay hủy, để truy vấn / VNPay xử lý
   if (data.responseCode === "07" || data.transactionStatus === "07") return null;
   return "failed";
 }
 
 const attemptExpired = (attempt) => Date.now() > new Date(attempt.expireAt).getTime() + 60_000;
+// VNPay không trả lời rõ (API lỗi / mạng / sandbox không hỗ trợ truy vấn) mà link đã hết hạn lâu → chốt "hết hạn".
+// An toàn: VNPay không nhận thanh toán sau vnp_ExpireDate; lỡ IPN báo đã trả về muộn → vẫn ghi nhận + tạo đơn.
+const GIVE_UP_AFTER_EXPIRE_MS = 30 * 60_000;
 
 // Không hỏi VNPay về cùng 1 giao dịch dồn dập (khách F5 trang kết quả, IPN + job chạy cùng lúc)
 const lastQueried = new Map();
@@ -266,68 +277,60 @@ function throttled(txnRef) {
 }
 
 /**
- * Hỏi VNPay (querydr) kết quả 1 lần thanh toán rồi áp vào đơn. Trả đơn mới nhất.
- * Mặc định: lần thanh toán mới nhất còn "pending". admin_sync: hỏi cả lần đã ghi lỗi / hết hạn.
+ * Hỏi VNPay (querydr) kết quả lần thanh toán còn "chờ" rồi áp vào phiên. Trả phiên mới nhất. KHÔNG ném lỗi:
+ * mạng / API VNPay lỗi = "chưa rõ" (giữ nguyên, hoặc chốt hết hạn khi link đã quá hạn lâu).
  */
-export async function reconcile(order, { source = "querydr", txnRef } = {}) {
-  const attempts = order.vnpay?.attempts ?? [];
+export async function reconcile(session, { source = "querydr", txnRef } = {}) {
+  const attempts = session.vnpay?.attempts ?? [];
   const attempt = txnRef ? attempts.find((a) => a.txnRef === txnRef) : attempts.at(-1);
-  if (!attempt || attempt.status === "paid") return order;
-  if (attempt.status !== "pending" && source !== "admin_sync") return order;
-  if (throttled(attempt.txnRef)) return order;
+  if (!attempt || attempt.status !== "pending" || isPaid(session)) return session;
+  if (throttled(attempt.txnRef)) return session;
 
-  const r = await queryTransaction({
-    txnRef: attempt.txnRef,
-    createDate: attempt.createDate,
-    orderInfo: `Truy van don hang ${order.code}`,
-  });
+  let r;
+  try {
+    r = await queryTransaction({
+      txnRef: attempt.txnRef,
+      createDate: attempt.createDate,
+      orderInfo: `Truy van don hang ${session.code}`,
+    });
+  } catch (err) {
+    r = { code: "NETWORK", message: err.message };
+  }
 
   if (r.code === "00" && r.data) {
-    const s = r.data.transactionStatus;
-    if (s === "00") return (await applyResult(order, attempt.txnRef, "paid", r.data, source)).order;
-    if (s === "02")
-      return (await applyResult(order, attempt.txnRef, "failed", r.data, source)).order;
-    if (s === "01" && attemptExpired(attempt))
-      return (await applyResult(order, attempt.txnRef, "expired", r.data, source)).order;
-    if (s !== "01")
+    const st = r.data.transactionStatus;
+    if (st === "00")
+      return (await applyResult(session, attempt.txnRef, "paid", r.data, source)).session;
+    if (st === "02")
+      return (await applyResult(session, attempt.txnRef, "failed", r.data, source)).session;
+    if (st === "01" && attemptExpired(attempt))
+      return (await applyResult(session, attempt.txnRef, "expired", r.data, source)).session;
+    if (st !== "01")
       logger.warn(
-        { event: "vnpay.unusual_status", code: order.code, txnRef: attempt.txnRef, status: s },
-        `[vnpay] giao dịch ${attempt.txnRef} có trạng thái ${s} — cần kiểm tra trên trang quản trị VNPay`,
+        { event: "vnpay.unusual_status", code: session.code, txnRef: attempt.txnRef, status: st },
+        `[vnpay] giao dịch ${attempt.txnRef} có trạng thái ${st} — kiểm tra trên trang quản trị VNPay`,
       );
-    return order;
+    return session;
   }
+  const gaveUp = Date.now() > new Date(attempt.expireAt).getTime() + GIVE_UP_AFTER_EXPIRE_MS;
   // 91: VNPay không có giao dịch này = khách chưa thanh toán (đóng trang / chưa chọn ngân hàng)
-  if (r.code === "91" && attemptExpired(attempt))
+  if ((r.code === "91" && attemptExpired(attempt)) || gaveUp)
     return (
       await applyResult(
-        order,
+        session,
         attempt.txnRef,
         "expired",
-        { amount: attempt.amount, responseCode: "91" },
+        { amount: attempt.amount, responseCode: r.code === "91" ? "91" : "" },
         source,
       )
-    ).order;
-  if (r.code !== "91" && r.code !== "94")
+    ).session;
+  if (!["91", "94"].includes(r.code))
     logger.warn(
-      { event: "vnpay.querydr_error", code: order.code, rsp: r.code, msg: r.message },
-      `[vnpay] truy vấn giao dịch ${attempt.txnRef} lỗi ${r.code}: ${r.message}`,
+      { event: "vnpay.querydr_error", code: session.code, rsp: r.code, msg: r.message },
+      `[vnpay] truy vấn giao dịch ${attempt.txnRef} chưa có kết quả (${r.code}: ${r.message})`,
     );
-  // VNPay không trả lời rõ (API lỗi / sandbox không hỗ trợ truy vấn) mà link đã hết hạn lâu → chốt "hết hạn" để đơn
-  // không kẹt "chờ thanh toán" mãi (và tự hủy đúng hạn). An toàn: VNPay không nhận thanh toán sau vnp_ExpireDate;
-  // lỡ IPN báo đã trả về muộn → markPaid vẫn ghi nhận + mở lại đơn.
-  if (Date.now() > new Date(attempt.expireAt).getTime() + GIVE_UP_AFTER_EXPIRE_MS)
-    return (
-      await applyResult(
-        order,
-        attempt.txnRef,
-        "expired",
-        { amount: attempt.amount, responseCode: "" },
-        source,
-      )
-    ).order;
-  return order;
+  return session;
 }
-const GIVE_UP_AFTER_EXPIRE_MS = 30 * 60_000;
 
 // ---------------------------------------------------------------------------------------------------------------
 // IPN + Return URL
@@ -350,17 +353,17 @@ export async function handleIpn(query) {
   try {
     const v = verifyCallback(query);
     if (!v.valid) return ipnReply("97");
-    const order = await orderRepository.findByTxnRef(v.data.txnRef);
-    if (!order) return ipnReply("01");
+    const session = await sessions.findByTxnRef(v.data.txnRef);
+    if (!session) return ipnReply("01");
     const outcome = callbackOutcome(v.data);
     if (!outcome) {
       logger.warn(
-        { event: "vnpay.suspicious", code: order.code, txnRef: v.data.txnRef },
-        `[vnpay] IPN báo giao dịch nghi ngờ (07) cho đơn ${order.code} — kiểm tra trên trang quản trị VNPay`,
+        { event: "vnpay.suspicious", code: session.code, txnRef: v.data.txnRef },
+        `[vnpay] IPN báo giao dịch nghi ngờ (07) cho phiên ${session.code} — kiểm tra trên trang quản trị VNPay`,
       );
       return ipnReply("00");
     }
-    const { code } = await applyResult(order, v.data.txnRef, outcome, v.data, "ipn");
+    const { code } = await applyResult(session, v.data.txnRef, outcome, v.data, "ipn");
     return ipnReply(code);
   } catch (err) {
     logger.error({ err, event: "vnpay.ipn_error" }, "[vnpay] lỗi xử lý IPN");
@@ -369,46 +372,40 @@ export async function handleIpn(query) {
 }
 
 /**
- * Khách được VNPay đưa về website. Chữ ký sai → 400. Đúng → chốt kết quả (hỏi VNPay nếu đơn còn chờ) rồi trả
- * thông tin hiển thị. Hỏi VNPay lỗi mạng → dùng chính dữ liệu đã ký trong URL (đã chứng minh do VNPay tạo).
+ * Khách được VNPay đưa về website. Chữ ký sai → 400. Đúng → chốt kết quả (hỏi VNPay nếu IPN chưa tới; VNPay không
+ * trả lời được → dùng chính dữ liệu đã ký trong URL, đã chứng minh do VNPay tạo) rồi trả thông tin hiển thị.
  */
 export async function handleReturn(query) {
   const v = verifyCallback(query);
   if (!v.valid)
     throw new ApiError(400, "Dữ liệu thanh toán không hợp lệ", { code: "INVALID_SIGNATURE" });
-  let order = await orderRepository.findByTxnRef(v.data.txnRef);
-  if (!order) throw ApiError.notFound("Order not found");
+  let s = await sessions.findByTxnRef(v.data.txnRef);
+  if (!s) throw ApiError.notFound("Order not found");
 
-  const attempt = order.vnpay.attempts.find((a) => a.txnRef === v.data.txnRef);
-  if (attempt?.status === "pending") {
-    try {
-      order = await reconcile(order, { source: "querydr", txnRef: attempt.txnRef });
-    } catch (err) {
-      logger.warn({ err: err.message, code: order.code }, "[vnpay] querydr lỗi — dùng Return URL");
-    }
-    const still = order.vnpay.attempts.find((a) => a.txnRef === v.data.txnRef);
-    if (still?.status === "pending") {
-      const outcome = callbackOutcome(v.data);
-      if (outcome)
-        order = (await applyResult(order, v.data.txnRef, outcome, v.data, "return")).order;
-    }
+  const stillPending = () =>
+    s.vnpay.attempts.find((a) => a.txnRef === v.data.txnRef)?.status === "pending";
+  if (stillPending()) s = await reconcile(s, { txnRef: v.data.txnRef });
+  if (stillPending()) {
+    const outcome = callbackOutcome(v.data);
+    if (outcome) s = (await applyResult(s, v.data.txnRef, outcome, v.data, "return")).session;
   }
 
-  const retry = canPayOnline(order);
+  const paid = isPaid(s);
+  const retry = canRetrySession(s);
   return {
-    orderId: order.code,
-    total: order.total,
-    lang: order.lang ?? "vi",
-    paymentMethod: order.paymentMethod,
-    paymentStatus: paymentStatusOf(order),
-    orderStatus: order.status,
-    paidAt: order.paidAt ?? null,
+    orderId: s.code, // đã thanh toán: mã đơn hàng; chưa: chưa có đơn nào
+    total: s.total,
+    lang: s.lang ?? "vi",
+    paymentMethod: PAYMENT.VNPAY,
+    paymentStatus: paymentStatusOf(s),
+    orderCreated: paid, // chỉ có ĐƠN HÀNG khi đã thanh toán
+    paidAt: s.paidAt ?? null,
     // kết quả của CHÍNH lần thanh toán khách vừa làm (khách hủy → 24, hết hạn → 11…) để hiện câu dễ hiểu
     responseCode: v.data.responseCode,
     transactionNo: v.data.transactionNo,
     bankCode: v.data.bankCode,
     canRetry: retry,
-    ...(retry && { retryToken: tokenFor(order.code) }),
+    ...(retry && { retryToken: tokenFor(s.code) }),
   };
 }
 
@@ -417,7 +414,6 @@ export async function handleReturn(query) {
 // ---------------------------------------------------------------------------------------------------------------
 const RECONCILE_EVERY_MS = 5 * 60_000;
 const STALE_GRACE_MS = 2 * 60_000;
-const MAX_QUERY_AGE_MS = 7 * 24 * 3600_000; // giao dịch quá 7 ngày không hỏi nữa (VNPay đã chốt từ lâu)
 let running = false;
 
 export async function runReconcile() {
@@ -425,20 +421,16 @@ export async function runReconcile() {
   running = true;
   const now = new Date();
   try {
-    const stale = await orderRepository.findStalePending(now, STALE_GRACE_MS);
-    for (const order of stale) {
-      if (now - new Date(order.vnpay.expireAt) > MAX_QUERY_AGE_MS) continue;
+    for (const s of await sessions.findStalePending(now, STALE_GRACE_MS)) {
       try {
-        await reconcile(order, { source: "querydr" });
+        await reconcile(s);
       } catch (err) {
-        logger.warn({ err: err.message, code: order.code }, "[vnpay] đối soát lỗi");
+        logger.warn({ err: err.message, code: s.code }, "[vnpay] đối soát lỗi");
       }
     }
+    // dữ liệu cũ: đơn VNPay chưa trả tiền tạo trước khi có phiên thanh toán → tự hủy khi quá hạn
     const hours = env.vnpay.unpaidCancelHours;
-    const due = await orderRepository.findUnpaidToCancel(
-      new Date(now.getTime() - hours * 3600_000),
-    );
-    for (const o of due) {
+    for (const o of await orderRepository.findLegacyUnpaid(new Date(now - hours * 3600_000))) {
       const done = await orderRepository.cancelUnpaid(
         o._id,
         `Tự hủy: quá ${hours} giờ chưa thanh toán VNPay`,

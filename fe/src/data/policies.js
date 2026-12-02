@@ -388,8 +388,8 @@ export const policies = [
           {
             label: t("Thời hạn thanh toán", "Payment window"),
             text: t(
-              "Quý khách có 15 phút để hoàn tất thanh toán trên trang VNPay. Nếu chưa thanh toán xong, quý khách có thể thanh toán lại tại trang Tra cứu đơn hàng; đơn chưa thanh toán sẽ tự hủy sau 24 giờ.",
-              "You have 15 minutes to complete payment on VNPay. If it doesn't go through, you can pay again from the Track Order page; unpaid orders are cancelled automatically after 24 hours.",
+              "Quý khách có 15 phút để hoàn tất thanh toán trên trang VNPay. Đơn hàng chỉ được ghi nhận khi thanh toán thành công; nếu chưa thanh toán xong, giỏ hàng vẫn được giữ để quý khách thanh toán lại hoặc chuyển sang thanh toán khi nhận hàng.",
+              "You have 15 minutes to complete payment on VNPay. Your order is only placed once payment succeeds; if it doesn't go through, your bag is kept so you can pay again or switch to cash on delivery.",
             ),
           },
           {

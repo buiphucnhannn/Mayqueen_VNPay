@@ -69,6 +69,13 @@ async function ensureCriticalIndexes() {
   } catch (err) {
     logger.warn({ err }, "[db] không tạo được index vnpay.attempts.txnRef");
   }
+  try {
+    // Phiên thanh toán VNPay: mã đơn / mã giao dịch / mã chống trùng DUY NHẤT + TTL tự xóa phiên bỏ dở
+    const { CheckoutSession } = await import("../models/checkout-session.model.js");
+    await CheckoutSession.createIndexes();
+  } catch (err) {
+    logger.warn({ err }, "[db] không tạo được index checkoutsessions");
+  }
 }
 
 export async function disconnectDatabase() {
