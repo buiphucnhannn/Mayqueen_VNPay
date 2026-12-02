@@ -102,10 +102,15 @@ export function newAttempt(session, { attemptNo, ip, lang, origin }) {
   return { txnRef, amount: session.total, createDate, expireAt, url, status: "pending" };
 }
 
-/** Link còn dùng được ít nhất 1 phút nữa → trả lại link cũ (khách bấm lại / tải lại trang không sinh mã mới) */
+/**
+ * Link còn dùng được ít nhất 1 phút nữa → trả lại link cũ (khách bấm lại / tải lại trang không sinh mã mới).
+ * Link phải KHỚP cấu hình hiện tại (mở thẳng QR hay không): đổi VNPAY_QR_ONLY / deploy bản mới thì link tạo trước
+ * đó không được dùng lại (VD link cũ ép QR trên sandbox → VNPay báo lỗi 76) → tạo link mới.
+ */
 const reusableUrl = (attempt) =>
   attempt?.status === "pending" &&
   attempt.url &&
+  attempt.url.includes("vnp_BankCode=VNPAYQR") === env.vnpay.qrOnly &&
   new Date(attempt.expireAt).getTime() - Date.now() > 60_000
     ? attempt.url
     : null;
