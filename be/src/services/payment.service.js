@@ -392,12 +392,16 @@ export async function handleReturn(query) {
 
   const paid = isPaid(s);
   const retry = canRetrySession(s);
+  // Trạng thái hiển thị = kết quả của CHÍNH giao dịch trong URL (đã trả bằng lần nào cũng là "paid"). KHÔNG dùng
+  // trạng thái chung của phiên: khách hủy lần 1 → bấm "Thanh toán lại" (lần 2 đang chờ) → bấm Back của trình duyệt
+  // về lại URL kết quả lần 1 + F5 → phải thấy "chưa thành công" của lần 1, không phải "đang chờ" của lần 2.
+  const attemptStatus = s.vnpay.attempts.find((a) => a.txnRef === v.data.txnRef)?.status;
   return {
     orderId: s.code, // đã thanh toán: mã đơn hàng; chưa: chưa có đơn nào
     total: s.total,
     lang: s.lang ?? "vi",
     paymentMethod: PAYMENT.VNPAY,
-    paymentStatus: paymentStatusOf(s),
+    paymentStatus: paid ? "paid" : (attemptStatus ?? paymentStatusOf(s)),
     orderCreated: paid, // chỉ có ĐƠN HÀNG khi đã thanh toán
     paidAt: s.paidAt ?? null,
     // kết quả của CHÍNH lần thanh toán khách vừa làm (khách hủy → 24, hết hạn → 11…) để hiện câu dễ hiểu
