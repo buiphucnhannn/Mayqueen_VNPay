@@ -26,7 +26,7 @@ export const GATEWAY_TEXT = {
       ],
       boxTitle: "Thanh toán an toàn qua VNPay",
       boxText:
-        "Bạn sẽ được chuyển sang trang VNPay để quét mã QR. Giao dịch do VNPay xử lý và bảo mật, Mayqueen không lưu thông tin tài khoản của bạn.",
+        "Bạn sẽ được chuyển sang trang VNPay để quét mã QR. VNPay xử lý và bảo mật giao dịch, Mayqueen không lưu thông tin tài khoản của bạn.",
       hint: "Bạn có 15 phút để hoàn tất thanh toán.",
       paidBadge: "Đã thanh toán qua VNPay",
     },
@@ -43,7 +43,7 @@ export const GATEWAY_TEXT = {
       ],
       boxTitle: "Thanh toán an toàn qua ví MoMo",
       boxText:
-        "Bạn sẽ được chuyển sang trang MoMo để quét mã QR hoặc mở app MoMo. Giao dịch do MoMo xử lý và bảo mật, Mayqueen không lưu thông tin ví của bạn.",
+        "Bạn sẽ được chuyển sang trang MoMo để quét mã QR hoặc mở app MoMo. MoMo xử lý và bảo mật giao dịch, Mayqueen không lưu thông tin ví của bạn.",
       hint: "Hoàn tất trên MoMo xong, bạn sẽ được đưa về trang kết quả.",
       paidBadge: "Đã thanh toán qua MoMo",
     },

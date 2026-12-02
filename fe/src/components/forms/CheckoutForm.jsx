@@ -144,6 +144,13 @@ function PayTitle({ text }) {
 
 const PAY_COD = "cod";
 // Thẻ chọn hình thức thanh toán (thứ tự hiển thị) — icon của từng cổng online
+// Cột "Đơn hàng của bạn" dính khi cuộn: cách đỉnh màn hình 112px (dưới thanh menu) / cách đáy 24px khi khung cao
+const STICKY_TOP = 112;
+const STICKY_GAP = 24;
+
+/** Nối chữ cuối với chữ liền trước bằng khoảng trắng không ngắt dòng → không còn 1 chữ “mồ côi” ở dòng cuối */
+const noOrphan = (text) => String(text ?? "").replace(/ ([^\s]+)$/, "\u00a0$1");
+
 /** Nhớ đơn vừa đặt (tải lại trang vẫn thấy màn "Đặt hàng thành công", giữ 30 phút trong tab này) */
 function saveLastOrder(order) {
   try {
@@ -256,16 +263,15 @@ export default function CheckoutForm({ labels }) {
     requestAnimationFrame(() => {
       const form = summaryRef.current?.closest("form")?.getBoundingClientRect();
       const box = gatewayBoxRef.current?.getBoundingClientRect();
-      const aside = summaryRef.current?.closest("aside");
-      if (!form || !box || !aside) return;
-      // Đích: ĐÁY FORM (2 cột cao bằng nhau) chạm đáy màn hình, chừa 24px → thấy trọn khung VNPay, ô đồng ý, nút
-      // thanh toán + dòng nhắc; 2 cột kết thúc ngang nhau.
-      // Máy tính: cột "Đơn hàng của bạn" DÍNH (sticky) — không trôi theo trang nên không đo theo đáy khung đó được;
-      // nó chỉ nhả ra đúng lúc đáy form tới → đo theo đáy form.
+      if (!form || !box) return;
+      // Máy tính: cột "Đơn hàng của bạn" DÍNH — khung giới thiệu cổng + nút thanh toán đã nằm trong màn hình (neo
+      // dưới menu, hoặc neo đáy màn hình khi khung cao) → chỉ cuộn khi khung giới thiệu cổng còn khuất dưới đáy.
+      // Điện thoại (xếp dọc, không dính): kéo cho thấy trọn khung + nút, không để khung chui dưới thanh menu.
+      const sticky = getComputedStyle(summaryRef.current.closest("aside")).position === "sticky";
       const fitBottom = form.bottom - window.innerHeight + 24;
-      // Điện thoại (cột xếp dọc, không dính): không kéo quá làm khung VNPay chui dưới thanh menu
-      const sticky = getComputedStyle(aside).position === "sticky";
-      const delta = sticky ? fitBottom : Math.min(fitBottom, box.top - 110);
+      const delta = sticky
+        ? Math.min(box.bottom - window.innerHeight + 24, fitBottom)
+        : Math.min(fitBottom, box.top - 110);
       if (delta < 24) return; // đã thấy đủ → không cuộn (tránh giật)
       scrollBefore.current = window.scrollY;
       to(window.scrollY + delta);
@@ -316,6 +322,28 @@ export default function CheckoutForm({ labels }) {
     () => true,
     () => false,
   );
+
+  // Neo cột phải: thấp hơn màn hình → cách đỉnh STICKY_TOP (dưới thanh menu); cao hơn → top âm = neo theo ĐÁY màn
+  // hình (chừa STICKY_GAP) → khách cuộn tới đâu cũng thấy tổng tiền + nút thanh toán. Đo lại khi khung đổi cao (thêm
+  // / bớt món, chọn cổng online) hoặc đổi cỡ cửa sổ. Ghi thẳng vào biến CSS — không vẽ lại React.
+  const hasSummary = hydrated && lines.length > 0 && !order;
+  useEffect(() => {
+    const card = summaryRef.current;
+    const aside = card?.closest("aside");
+    if (!hasSummary || !card || !aside) return;
+    const place = () => {
+      const top = Math.min(STICKY_TOP, window.innerHeight - card.offsetHeight - STICKY_GAP);
+      aside.style.setProperty("--sticky-top", `${Math.round(top)}px`);
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(card);
+    window.addEventListener("resize", place);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [hasSummary]);
 
   // Đã đặt xong rồi tải lại trang → hiện lại màn "Đặt hàng thành công" kèm mã đơn (giữ 30 phút trong tab này)
   useEffect(() => {
@@ -593,7 +621,7 @@ export default function CheckoutForm({ labels }) {
         aria-busy="true"
       >
         <div className="bg-pearl/70 shadow-card h-96 animate-pulse rounded-lg" />
-        <div className="bg-pearl/70 shadow-card h-80 animate-pulse rounded-lg" />
+        <div className="bg-pearl/70 shadow-card h-96 animate-pulse rounded-lg" />
       </div>
     );
 
@@ -642,8 +670,9 @@ export default function CheckoutForm({ labels }) {
       className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:gap-14"
     >
       <Honeypot ref={honeypot} />
-      {/* Cột trái cao bằng hàng của lưới (= cột cao hơn); thẻ "Hình thức thanh toán" dãn phần còn thiếu
-          → đáy 2 cột luôn bằng nhau dù giỏ nhiều hay ít món (cột phải vẫn sticky, dừng đúng đáy cột trái) */}
+      {/* Cột trái cao bằng hàng của lưới; thẻ "Hình thức thanh toán" dãn phần còn thiếu. Cột phải ("Đơn hàng của bạn")
+          DÍNH khi cuộn (máy tính): thấp hơn màn hình → neo dưới thanh menu; cao hơn → neo theo đáy màn hình (luôn
+          thấy nút thanh toán). Đầu 2 cột thẳng hàng, cột phải dừng đúng đáy cột trái. */}
       <div className="flex flex-col gap-8">
         <fieldset className="reveal bg-pearl shadow-card rounded-lg p-6 sm:p-8">
           <legend className="sr-only">{labels.shippingInfo}</legend>
@@ -823,7 +852,10 @@ export default function CheckoutForm({ labels }) {
         </fieldset>
       </div>
 
-      <aside className="lg:sticky lg:top-28 lg:self-start">
+      <aside
+        className="lg:sticky lg:top-(--sticky-top) lg:self-start"
+        style={{ "--sticky-top": `${STICKY_TOP}px` }}
+      >
         <div
           ref={summaryRef}
           style={{ "--reveal-delay": "150ms" }}
@@ -846,25 +878,30 @@ export default function CheckoutForm({ labels }) {
                 </>
               );
               return (
-                // Điện thoại: giá xuống HÀNG DƯỚI cạnh nút số lượng → tên sản phẩm trải hết chiều ngang (không bị ép
-                // 4–5 dòng). sm+: giá ngang hàng tên như cũ.
-                <li key={l.key} className="flex items-start gap-3 py-4 sm:items-center sm:gap-4">
-                  <div className="relative size-14 shrink-0 overflow-hidden rounded-2xl sm:size-16">
+                // Điện thoại: 2 hàng cân đối — (1) ảnh + tên / quy cách, ảnh căn giữa theo chữ; (2) trải hết chiều ngang:
+                // nút số lượng + xoá bên trái, GIÁ bên phải (giá gốc gạch ngay dưới). sm+: ảnh | tên + nút số lượng | giá
+                // ngang hàng tên (bố cục cũ).
+                <li
+                  key={l.key}
+                  className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-3 py-4 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-4 sm:gap-y-2"
+                >
+                  <div className="relative size-16 shrink-0 overflow-hidden rounded-2xl sm:row-span-2">
                     <Image src={l.image} alt={l.name} fill sizes="64px" className="object-cover" />
                   </div>
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 sm:self-end">
                     <p className="text-forest text-sm leading-snug font-semibold text-pretty">
                       {l.name}
                     </p>
                     {/* quy cách 1 gói + "Tổng: 4 lọ (120 viên)" khi mua từ 2 (PackInfo) */}
                     <PackInfo line={l} lang={lang} />
-                    {/* điện thoại: bố cục CỐ ĐỊNH cho mọi món — dòng giá riêng (giá bán đậm + giá gốc gạch ngang
-                        cùng 1 dòng), rồi mới tới nút số lượng → không còn giá lúc bên phải lúc rớt xuống */}
-                    <p className="mt-1.5 flex flex-wrap items-baseline gap-x-2 sm:hidden [&_s]:mt-0">
-                      {price}
-                    </p>
+                  </div>
+                  {/* sm+: giá NGANG HÀNG tên sản phẩm, giá gạch ngay bên dưới */}
+                  <span className="hidden flex-col items-end self-start sm:row-span-2 sm:flex">
+                    {price}
+                  </span>
+                  <div className="col-span-2 flex items-center justify-between gap-3 sm:col-span-1 sm:col-start-2 sm:self-start">
                     {/* tối thiểu 1 (bấm "−" không vô tình xoá món + mất form); xoá bằng nút thùng rác rõ ràng */}
-                    <div className="mt-2 flex items-center gap-3">
+                    <div className="flex items-center gap-2 sm:gap-3">
                       <QtyStepper
                         size="sm"
                         value={l.qty}
@@ -876,16 +913,14 @@ export default function CheckoutForm({ labels }) {
                         onClick={() => setQty(l.slug, l.optionId, 0)}
                         aria-label={`${msg.remove}: ${l.name}`}
                         title={msg.remove}
-                        className="text-ink-muted hover:bg-sage-100 hover:text-forest grid size-8 place-items-center rounded-full transition"
+                        className="text-ink-muted hover:bg-sage-100 hover:text-forest grid size-9 place-items-center rounded-full transition"
                       >
                         <Trash2 className="size-4" aria-hidden="true" />
                       </button>
                     </div>
+                    {/* điện thoại: giá bên phải hàng nút số lượng */}
+                    <span className="flex flex-col items-end text-right sm:hidden">{price}</span>
                   </div>
-                  {/* sm+: giá NGANG HÀNG tên sản phẩm, giá gạch ngay bên dưới */}
-                  <span className="hidden shrink-0 flex-col items-end self-start sm:flex">
-                    {price}
-                  </span>
                 </li>
               );
             })}
@@ -966,7 +1001,10 @@ export default function CheckoutForm({ labels }) {
               </span>
               <div className="min-w-0">
                 <p className="text-forest text-[15px] font-semibold">{gw.boxTitle}</p>
-                <p className="text-ink-soft mt-1 text-xs leading-relaxed">{gw.boxText}</p>
+                {/* text-pretty + nối 2 chữ cuối: dòng cuối không bao giờ chỉ còn 1 chữ */}
+                <p className="text-ink-soft mt-1 text-xs leading-relaxed text-pretty">
+                  {noOrphan(gw.boxText)}
+                </p>
               </div>
             </div>
           )}

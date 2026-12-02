@@ -13,6 +13,10 @@ import { pageMeta } from "@/lib/seo";
  * Trang kết quả thanh toán của từng cổng: /thanh-toan/<vnpay|momo|vietqr> (EN: /en/checkout/<…>) — cổng đưa khách
  * về đây sau khi thanh toán (xem be/src/services/payment.service.js, returnPath).
  */
+// Khách tới trang này bằng 1 lần TẢI TRANG ĐẦY ĐỦ (cổng thanh toán chuyển hướng về), không phải bấm link trong web
+// → không cần kiểm tra "chuyển trang tức thì" (Instant Navigation) của Next.js cho trang này.
+export const instant = false;
+
 export function generateStaticParams() {
   return LOCALES.flatMap((lang) => ONLINE_METHODS.map((gateway) => ({ lang, gateway })));
 }
