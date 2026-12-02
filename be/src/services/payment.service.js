@@ -312,8 +312,22 @@ export async function reconcile(order, { source = "querydr", txnRef } = {}) {
       { event: "vnpay.querydr_error", code: order.code, rsp: r.code, msg: r.message },
       `[vnpay] truy vấn giao dịch ${attempt.txnRef} lỗi ${r.code}: ${r.message}`,
     );
+  // VNPay không trả lời rõ (API lỗi / sandbox không hỗ trợ truy vấn) mà link đã hết hạn lâu → chốt "hết hạn" để đơn
+  // không kẹt "chờ thanh toán" mãi (và tự hủy đúng hạn). An toàn: VNPay không nhận thanh toán sau vnp_ExpireDate;
+  // lỡ IPN báo đã trả về muộn → markPaid vẫn ghi nhận + mở lại đơn.
+  if (Date.now() > new Date(attempt.expireAt).getTime() + GIVE_UP_AFTER_EXPIRE_MS)
+    return (
+      await applyResult(
+        order,
+        attempt.txnRef,
+        "expired",
+        { amount: attempt.amount, responseCode: "" },
+        source,
+      )
+    ).order;
   return order;
 }
+const GIVE_UP_AFTER_EXPIRE_MS = 30 * 60_000;
 
 // ---------------------------------------------------------------------------------------------------------------
 // IPN + Return URL

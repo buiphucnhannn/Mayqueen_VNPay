@@ -169,7 +169,7 @@ export const env = Object.freeze({
     hashSecret: e.VNPAY_HASH_SECRET,
     paymentUrl: e.VNPAY_PAYMENT_URL,
     apiUrl: e.VNPAY_API_URL,
-    sandbox: /sandbox\.vnpayment\.vn/.test(e.VNPAY_PAYMENT_URL),
+    sandbox: /sandbox|vnpaytest/.test(e.VNPAY_PAYMENT_URL),
     returnOrigins: [
       ...new Set(
         (e.VNPAY_RETURN_ORIGINS.length ? e.VNPAY_RETURN_ORIGINS : [e.PUBLIC_SITE_URL])
